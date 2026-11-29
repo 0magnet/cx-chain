@@ -1,0 +1,5 @@
+# Calls of counter.cx for cx chain publish, see docs/Chain.md.
+bc.incCounter
+bc.incCounter
+bc.addCounter 10
+bc.incCounter

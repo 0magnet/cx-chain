@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/skycoin/skycoin/src/cipher"
+
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
@@ -20,16 +22,27 @@ const chainCommand = "chain"
 // without -o.
 const chainStateOutputDefault = "chain.cxstate"
 
+// chainLogOutputDefault is the log cx chain publish writes without -o.
+const chainLogOutputDefault = "chain.cxlog"
+
+// chainExitRefused is the exit code of cx chain replay when it refuses an
+// entry of the log.
+const chainExitRefused = 64
+
 // chainOptions holds the flags of cx chain. chainOptionsRest are the
 // arguments that are not its flags: the sources of genesis, or the call
 // arguments of apply after --call.
 type chainOptions struct {
-	chainOptionsSpec   string
-	chainOptionsState  string
-	chainOptionsOutput string
-	chainOptionsCall   string
-	chainOptionsHelp   bool
-	chainOptionsRest   []string
+	chainOptionsSpec      string
+	chainOptionsState     string
+	chainOptionsOutput    string
+	chainOptionsCall      string
+	chainOptionsCalls     string
+	chainOptionsLog       string
+	chainOptionsPublicKey string
+	chainOptionsSecretKey string
+	chainOptionsHelp      bool
+	chainOptionsRest      []string
 }
 
 // chainRun runs cx chain with args, the arguments after "chain", and
@@ -52,6 +65,12 @@ func chainRun(args []string) int {
 		return chainGenesisRun(options)
 	case "apply":
 		return chainApplyRun(options)
+	case "publish":
+		return chainPublishRun(options)
+	case "replay":
+		return chainReplayRun(options)
+	case "key":
+		return chainKeyRun()
 	case "spec":
 		if _, err := os.Stdout.Write(chain.SpecWrite(chainSpecDefault())); err != nil {
 			return chainFail(err.Error())
@@ -61,7 +80,7 @@ func chainRun(args []string) int {
 		chainUsagePrint()
 		return valuetypes.CXSuccess
 	}
-	return chainFail(fmt.Sprintf("unknown command %q, want genesis, apply or spec", args[0]))
+	return chainFail(fmt.Sprintf("unknown command %q, want genesis, apply, key, publish, replay or spec", args[0]))
 }
 
 // chainOptionsParse reads the flags of cx chain from args. Every argument
@@ -87,6 +106,14 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 			target = &options.chainOptionsOutput
 		case "call":
 			target = &options.chainOptionsCall
+		case "calls":
+			target = &options.chainOptionsCalls
+		case "log":
+			target = &options.chainOptionsLog
+		case "public-key":
+			target = &options.chainOptionsPublicKey
+		case "secret-key":
+			target = &options.chainOptionsSecretKey
 		default:
 			options.chainOptionsRest = append(options.chainOptionsRest, arg)
 			continue
@@ -143,18 +170,8 @@ func chainGenesisRun(options chainOptions) int {
 	if problem != "" {
 		return chainFail(problem)
 	}
-	if len(options.chainOptionsRest) == 0 {
-		return chainFail("genesis needs the source files of the program")
-	}
-	compileOptions, cxArgs, sourceCode, fileNames, start := runStart(options.chainOptionsRest)
-	if !start {
-		return valuetypes.CXSuccess
-	}
-	if len(cxArgs) > 0 {
-		return chainFail("a chain program takes no program arguments")
-	}
-	if !parseProgram(compileOptions, fileNames, sourceCode) {
-		return valuetypes.CXCompilationError
+	if code := chainCompile(options.chainOptionsRest); code != valuetypes.CXSuccess {
+		return code
 	}
 	step, chainProblem := chain.StepGenesis(astbuild.AST, spec)
 	if chainProblem != nil {
@@ -201,6 +218,137 @@ func chainStepWrite(options chainOptions, output string, step chain.Step) int {
 	return valuetypes.CXSuccess
 }
 
+// chainKeyRun prints a new secp256k1 key pair for a chain publisher, as
+// hex, one key per line.
+func chainKeyRun() int {
+	publicKey, secretKey := cipher.GenerateKeyPair()
+	fmt.Printf("public_key %s\nsecret_key %s\n", publicKey.Hex(), secretKey.Hex())
+	return valuetypes.CXSuccess
+}
+
+// chainCallsRead reads a file of calls, one per line in the form
+// chain.CallText writes. Blank lines and lines starting with # are skipped.
+func chainCallsRead(path string) ([]chain.Call, string) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err.Error()
+	}
+	var calls []chain.Call
+	for number, line := range strings.Split(string(content), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		call, problem := chain.CallParse(line)
+		if problem != nil {
+			return nil, fmt.Sprintf("%s:%d: %s", path, number+1, problem.RefusalMessage)
+		}
+		calls = append(calls, call)
+	}
+	return calls, ""
+}
+
+// chainCompile compiles the sources with the memory sizes of the spec
+// already set, for genesis, publish and replay.
+func chainCompile(sources []string) int {
+	if len(sources) == 0 {
+		return chainFail("the source files of the program are missing")
+	}
+	compileOptions, cxArgs, sourceCode, fileNames, start := runStart(sources)
+	if !start {
+		return valuetypes.CXCompilationError
+	}
+	if len(cxArgs) > 0 {
+		return chainFail("a chain program takes no program arguments")
+	}
+	if !parseProgram(compileOptions, fileNames, sourceCode) {
+		return valuetypes.CXCompilationError
+	}
+	return valuetypes.CXSuccess
+}
+
+// chainPublishRun runs genesis and the calls of --calls, signs an entry
+// for each step with the key of --secret-key and writes the log.
+func chainPublishRun(options chainOptions) int {
+	spec, problem := chainSpecLoad(options)
+	if problem != "" {
+		return chainFail(problem)
+	}
+	if options.chainOptionsCalls == "" || options.chainOptionsSecretKey == "" {
+		return chainFail("publish needs --calls and --secret-key")
+	}
+	calls, problem := chainCallsRead(options.chainOptionsCalls)
+	if problem != "" {
+		return chainFail(problem)
+	}
+	secretKeyText, err := os.ReadFile(options.chainOptionsSecretKey)
+	if err != nil {
+		return chainFail(err.Error())
+	}
+	secretKey, err := cipher.SecKeyFromHex(strings.TrimSpace(string(secretKeyText)))
+	if err != nil {
+		return chainFail("--secret-key: " + err.Error())
+	}
+	if code := chainCompile(options.chainOptionsRest); code != valuetypes.CXSuccess {
+		return code
+	}
+	steps, entries, chainProblem := chain.LogPublish(astbuild.AST, spec, calls, secretKey)
+	if chainProblem != nil {
+		return chainFail(chainProblem.RefusalMessage)
+	}
+	output := options.chainOptionsOutput
+	if output == "" {
+		output = chainLogOutputDefault
+	}
+	if err := os.WriteFile(output, chain.LogWrite(entries), 0o644); err != nil {
+		return chainFail(err.Error())
+	}
+	chainStepsPrint(steps)
+	return valuetypes.CXSuccess
+}
+
+// chainReplayRun replays the log of --log from scratch and checks every
+// entry against the public key of --public-key.
+func chainReplayRun(options chainOptions) int {
+	spec, problem := chainSpecLoad(options)
+	if problem != "" {
+		return chainFail(problem)
+	}
+	if options.chainOptionsLog == "" || options.chainOptionsPublicKey == "" {
+		return chainFail("replay needs --log and --public-key")
+	}
+	publicKey, err := cipher.PubKeyFromHex(options.chainOptionsPublicKey)
+	if err != nil {
+		return chainFail("--public-key: " + err.Error())
+	}
+	content, err := os.ReadFile(options.chainOptionsLog)
+	if err != nil {
+		return chainFail(err.Error())
+	}
+	entries, chainProblem := chain.LogRead(content)
+	if chainProblem != nil {
+		return chainFail(chainProblem.RefusalMessage)
+	}
+	if code := chainCompile(options.chainOptionsRest); code != valuetypes.CXSuccess {
+		return code
+	}
+	steps, chainProblem := chain.LogReplay(astbuild.AST, spec, entries, publicKey)
+	chainStepsPrint(steps)
+	if chainProblem != nil {
+		fmt.Fprintf(os.Stderr, "cx chain: refused: %s\n", chainProblem.RefusalMessage)
+		return chainExitRefused
+	}
+	return valuetypes.CXSuccess
+}
+
+// chainStepsPrint prints the sequence number and the state hash of each
+// step, one per line.
+func chainStepsPrint(steps []chain.Step) {
+	for sequence, step := range steps {
+		fmt.Printf("%d %x\n", sequence, step.StepHash)
+	}
+}
+
 func chainFail(message string) int {
 	fmt.Fprintf(os.Stderr, "cx chain: %s\n", message)
 	return valuetypes.CXCompilationError
@@ -211,6 +359,9 @@ func chainUsagePrint() {
   cx chain spec
   cx chain genesis --spec file [-o state] source-files
   cx chain apply --spec file --state file [-o state] --call package.function [arguments]
+  cx chain key
+  cx chain publish --spec file --calls file --secret-key file [-o log] source-files
+  cx chain replay --spec file --log file --public-key hex source-files
 
 Runs a CX program as the state of a chain, see docs/Chain.md.
 
@@ -221,6 +372,14 @@ genesis   Compiles the program, runs *init and main once and writes the
 apply     Loads the state, calls a function already in it with the
           arguments, and writes the next state over --state without -o.
           Prints the state hash. No code is added to the state.
+key       Prints a new secp256k1 key pair for a publisher, as hex.
+publish   Runs genesis and each call of --calls, one per line, and writes
+          a log with one entry per step, signed with the secret key in
+          the file --secret-key names. chain.cxlog without -o.
+replay    Runs the program and the calls of the log from scratch and
+          checks every entry: the signature by --public-key, the order
+          and both state hashes. Prints the sequence and hash of each
+          step, and exits with 64 at the first entry it refuses.
 
 The state hash is the sha256 of the state file, the canonical image of the
 program and its memory.

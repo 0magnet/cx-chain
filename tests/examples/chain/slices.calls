@@ -1,0 +1,4 @@
+# Calls of slices.cx for cx chain publish, see docs/Chain.md.
+bc.add 5 in
+bc.add 6 "Wonder land"
+bc.show

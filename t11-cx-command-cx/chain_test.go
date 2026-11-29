@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/skycoin/skycoin/src/cipher"
+
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
 	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
 )
@@ -24,6 +26,8 @@ func chainTestGenesis(t *testing.T, spec chain.Spec, name string) (chain.Step, s
 	}
 	initProgram()
 	chain.SpecMemoryApply(spec)
+	// A compile in a fresh process numbers its temporaries from 0, as here.
+	astbuild.TemporaryVariableCounter = 0
 	compileRunSources(t, []string{name}, []string{string(source)})
 	var step chain.Step
 	var problem *chain.Refusal
@@ -201,5 +205,122 @@ func TestChainModeRefused(t *testing.T) {
 		if problem == nil || problem.RefusalCode != chain.RefusalCodeOperation {
 			t.Errorf("genesis of %q was not refused: %v", source, problem)
 		}
+	}
+}
+
+// chainTestCompile compiles the chain example name with the memory sizes of
+// spec, as a node does before genesis or a replay.
+func chainTestCompile(t *testing.T, spec chain.Spec, name string) {
+	t.Helper()
+	source, err := os.ReadFile(filepath.Join(chainTestExamples, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	initProgram()
+	chain.SpecMemoryApply(spec)
+	astbuild.TemporaryVariableCounter = 0
+	compileRunSources(t, []string{name}, []string{string(source)})
+}
+
+// chainTestCalls reads the calls file of the chain example name.
+func chainTestCalls(t *testing.T, name string) []chain.Call {
+	t.Helper()
+	calls, problem := chainCallsRead(filepath.Join(chainTestExamples, strings.TrimSuffix(name, ".cx")+".calls"))
+	if problem != "" {
+		t.Fatal(problem)
+	}
+	return calls
+}
+
+// TestChainTwoNodes publishes each example on node A and replays the log
+// it writes on node B, which compiles the program itself and must reach
+// the hash of every entry. make test-wasm runs node B as cx.wasm too.
+func TestChainTwoNodes(t *testing.T) {
+	spec := chainSpecDefault()
+	publicKey, secretKey := cipher.GenerateKeyPair()
+	for _, name := range []string{"counter.cx", "genetic.cx", "slices.cx", "contract.cx"} {
+		chainTestCompile(t, spec, name)
+		var published []chain.Step
+		var entries []chain.LogEntry
+		var problem *chain.Refusal
+		printedA := captureStdout(t, func() {
+			published, entries, problem = chain.LogPublish(astbuild.AST, spec, chainTestCalls(t, name), secretKey)
+		})
+		if problem != nil {
+			t.Fatalf("%s: publish: %s", name, problem.RefusalMessage)
+		}
+		received, problem := chain.LogRead(chain.LogWrite(entries))
+		if problem != nil {
+			t.Fatalf("%s: %s", name, problem.RefusalMessage)
+		}
+		chainTestCompile(t, spec, name)
+		var replayed []chain.Step
+		printedB := captureStdout(t, func() { replayed, problem = chain.LogReplay(astbuild.AST, spec, received, publicKey) })
+		if problem != nil {
+			t.Fatalf("%s: replay: %s", name, problem.RefusalMessage)
+		}
+		if len(replayed) != len(published) || printedA != printedB {
+			t.Fatalf("%s: %d steps printing %q, the replay %d printing %q", name, len(published), printedA, len(replayed), printedB)
+		}
+		for index := range published {
+			if replayed[index].StepHash != published[index].StepHash {
+				t.Fatalf("%s: step %d is %x on node A and %x on node B", name, index, published[index].StepHash, replayed[index].StepHash)
+			}
+			t.Logf("%s: %d %x", name, index, replayed[index].StepHash)
+		}
+	}
+}
+
+// TestChainTamperedRefused changes the call or a hash of one entry of a
+// counter log. Node B refuses the entry whether the change keeps the old
+// signature or is signed again by the publisher, whose state hashes the
+// replay then contradicts, and refuses a log signed by another key.
+func TestChainTamperedRefused(t *testing.T) {
+	spec := chainSpecDefault()
+	publicKey, secretKey := cipher.GenerateKeyPair()
+	chainTestCompile(t, spec, "counter.cx")
+	var entries []chain.LogEntry
+	var problem *chain.Refusal
+	captureStdout(t, func() {
+		_, entries, problem = chain.LogPublish(astbuild.AST, spec, chainTestCalls(t, "counter.cx"), secretKey)
+	})
+	if problem != nil {
+		t.Fatal(problem.RefusalMessage)
+	}
+	tampers := []struct {
+		name   string
+		change func(entry *chain.LogEntry)
+	}{
+		{"call", func(entry *chain.LogEntry) { entry.LogEntryCall = `bc.addCounter "11"` }},
+		{"state hash", func(entry *chain.LogEntry) { entry.LogEntryStateHash[0] ^= 1 }},
+		{"previous hash", func(entry *chain.LogEntry) { entry.LogEntryPreviousHash[0] ^= 1 }},
+		{"sequence", func(entry *chain.LogEntry) { entry.LogEntrySequence++ }},
+	}
+	for _, tamper := range tampers {
+		for _, signAgain := range []bool{false, true} {
+			tampered := append([]chain.LogEntry(nil), entries...)
+			tamper.change(&tampered[3])
+			if signAgain {
+				signature, err := cipher.SignHash(chain.LogEntryHash(tampered[3]), secretKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tampered[3].LogEntrySignature = signature
+			}
+			chainTestCompile(t, spec, "counter.cx")
+			var replayed []chain.Step
+			captureStdout(t, func() { replayed, problem = chain.LogReplay(astbuild.AST, spec, tampered, publicKey) })
+			if problem == nil || problem.RefusalCode != chain.RefusalCodeEntry || len(replayed) != 3 {
+				t.Errorf("%s changed, signed again %v: %d steps, %v, want entry 3 refused", tamper.name, signAgain, len(replayed), problem)
+				continue
+			}
+			t.Logf("%s changed, signed again %v: %s", tamper.name, signAgain, problem.RefusalMessage)
+		}
+	}
+	otherPublicKey, _ := cipher.GenerateKeyPair()
+	chainTestCompile(t, spec, "counter.cx")
+	captureStdout(t, func() { _, problem = chain.LogReplay(astbuild.AST, spec, entries, otherPublicKey) })
+	if problem == nil {
+		t.Error("a log replayed with another public key was not refused")
 	}
 }

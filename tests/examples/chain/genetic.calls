@@ -1,0 +1,4 @@
+# Calls of genetic.cx for cx chain publish, see docs/Chain.md.
+bc.reproduce 10
+bc.reproduce 10
+bc.reproduce 10

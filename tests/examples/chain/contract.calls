@@ -1,0 +1,4 @@
+# Calls of contract.cx for cx chain publish, see docs/Chain.md.
+bc.addAddress TkyD4wD64UE6M5BkNQA17zaf7Xcg4AufwX
+bc.addAddress "second address"
+bc.showAddresses

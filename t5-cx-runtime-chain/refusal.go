@@ -11,6 +11,7 @@ const (
 	RefusalCodeCall      RefusalCode = 2003
 	RefusalCodeRun       RefusalCode = 2004
 	RefusalCodeOperation RefusalCode = 2005
+	RefusalCodeEntry     RefusalCode = 2006
 )
 
 // Refusal is a failure of a chain spec, state or call. A peer can send

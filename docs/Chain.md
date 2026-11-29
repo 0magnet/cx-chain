@@ -19,6 +19,7 @@ language_version 2611290004
 heap_initial 2097152
 heap_max 67108864
 stack_size 1048576
+step_limit 10000000
 ```
 
 - `language_version` must be the version this cx runs. A state image holds
@@ -26,6 +27,9 @@ stack_size 1048576
 - `heap_initial`, `heap_max` and `stack_size` are the bytes that
   `-heap-initial`, `-heap-max` and `-stack-size` set. The image holds them
   too, and a state made with other sizes is refused.
+- `step_limit` is the most steps genesis or one call may take, see Steps.
+  It is not in the image, but a node with a lower limit refuses a call the
+  publisher ran, so every node of a chain uses the spec of the chain.
 
 The pointer size is in the image as well, so a `ptr64` build cannot load the
 state of a default build.
@@ -63,6 +67,41 @@ the same next state on every host, native or js/wasm, 32 or 64 bit.
 - No library is enabled in the state, whatever the flags of cx, so the
   image does not depend on them.
 - Only the old loop runs a chain, as vm has no heap.
+- A program with a cycle of calls is refused at genesis and at every apply,
+  with `RefusalCodeRecursion` and a message naming the cycle, such as
+  `bc.even -> bc.odd -> bc.even`. A function that calls itself is a cycle
+  too. The cycles are found by `ir.CallGraphBuild`, the analysis of the
+  recursion warning of `cx build` (decision D144). Outside chain mode
+  recursion stays allowed.
+
+## Steps
+
+A call cannot hang the chain (decision D180). A step is one expression the
+old loop runs, in `CXCall.Call`, that is not a line marker: an operator, a
+jump, a declaration or a call of a CX function. A return is not a step. The
+same state and call take the same steps on every host, native, 386 or
+js/wasm, and in every build, as the count does not depend on the
+`cxopcount` tag. Outside a chain the limit is 0 and nothing is counted.
+
+Genesis counts `*init` and `main`. A call counts its function and every
+function it calls. A run that reaches `step_limit` stops with the runtime
+error `CX_RUNTIME_STEP_LIMIT` (13) and is refused with
+`RefusalCodeStepLimit`. The call gives no state, so the state stays as it
+was, and the next call runs on it.
+
+The default of 10000000 is about 245 times the longest step of the
+examples, a `genetic.cx` call of 40928 steps, and takes about 0.8 seconds
+on the native old loop and 4 seconds on cx.wasm under Node.
+
+| example | genesis | calls |
+|---|---|---|
+| counter | 0 | 2 2 2 2 |
+| genetic | 1239 | 40860 40928 40901 |
+| slices | 71 | 2 2 82 |
+| contract | 22 | 1 1 29 |
+
+Steps are not priced. The fee of a call will be the coin hours Skycoin
+burns for each transaction once calls ride a fiber chain (D180).
 
 ## Commands
 
@@ -79,8 +118,8 @@ prints.
 
 A call names `package.function`. Its arguments are text, read as the type of
 each parameter: `bool`, the integer types, `f32`, `f64` and `str`. A function
-that takes another type cannot be called. A call that fails, a runtime error
-or a failed assert, gives no state.
+that takes another type cannot be called. A call that fails, a runtime error,
+a failed assert or the step limit, gives no state.
 
 The examples are in `tests/examples/chain`.
 
@@ -98,24 +137,30 @@ cx chain replay --spec spec.txt --log counter.cxlog --public-key <public_key fro
 
 `publish` runs genesis and then each call of the calls file, one per line,
 and writes one entry per step. `replay` compiles the program itself, runs
-genesis and every call again, and prints the sequence number and state hash
-of each step. It refuses the first entry, with exit code 64, whose
-signature does not verify with the public key, whose sequence number is out
-of order, whose previous hash is not where the replay is, or whose state hash
-is not the one the replay reaches. A publisher that signs a wrong state is
+genesis and every call again, and prints the sequence number, step count
+and state hash of each step, as `publish` does. It refuses the first entry,
+with exit code 64, whose signature does not verify with the public key,
+whose sequence number is out of order, whose previous hash is not where the
+replay is, whose state hash is not the one the replay reaches, or whose step
+count is not the one the replay takes. A publisher that signs a wrong state is
 caught by the last check.
 
-The log is in the CX text form, one entry per line:
+The log is in the CX text form, format 2, one entry per line:
 
 ```
-[entries] sequence previous-hash state-hash signature call
-0 <hash of the compiled program> <genesis hash> <signature>
-1 <genesis hash> <hash> <signature> bc.incCounter
+[log] key value
+format 2
+
+[entries] sequence previous-hash state-hash steps signature call
+0 <hash of the compiled program> <genesis hash> <steps> <signature>
+1 <genesis hash> <hash> <steps> <signature> bc.incCounter
 ```
 
 An entry is signed with secp256k1 of Skycoin's `cipher` package over the
-sha256 of a domain string, the sequence number, both hashes and the call
-text. Entry 0 is genesis and has no call. Its previous hash is the hash of
+sha256 of the domain string `cx chain log entry 2`, the sequence number,
+both hashes, the step count and the call text. Format 1 had no `[log]`
+section and no steps, and is refused with a message that says so. Publish
+such a chain again. Entry 0 is genesis and has no call. Its previous hash is the hash of
 the compiled program before it runs, which seeds the rand functions of
 genesis.
 
@@ -124,10 +169,23 @@ examples, cx.wasm under Node replays them and must print the same, and a log
 with one call changed is refused. `TestChainTwoNodes` and
 `TestChainTamperedRefused` do the same in Go.
 
+## Refusal codes
+
+| code | name | refused |
+|---|---|---|
+| 2001 | `RefusalCodeSpec` | a spec that does not parse or does not fit this cx |
+| 2002 | `RefusalCodeState` | a state that does not load or has other memory sizes |
+| 2003 | `RefusalCodeCall` | a call that names no function or gives bad arguments |
+| 2004 | `RefusalCodeRun` | a run that ends with a runtime error or a failed assert |
+| 2005 | `RefusalCodeOperation` | a program that uses an operation chain mode forbids |
+| 2006 | `RefusalCodeEntry` | a log entry that does not verify or replay |
+| 2007 | `RefusalCodeStepLimit` | a run that reaches `step_limit` |
+| 2008 | `RefusalCodeRecursion` | a program with a cycle of calls |
+
+Replay wraps the refusal of a step in `RefusalCodeEntry`.
+
 ## Not done yet
 
-- Gas. A call runs until it ends. `-tags cxopcount` counts operations but
-  sets no budget, so a call that loops forever stops the chain.
 - Version upgrades. A chain is pinned to one language version, and a newer
   cx refuses its state. Moving a chain needs a re-encoding of the state.
 - Open participation. One publisher key signs every entry and decides the
@@ -139,3 +197,5 @@ with one call changed is refused. `TestChainTwoNodes` and
 - Floats that do not fit the integer type they are converted to give a
   result that Go leaves to the host. No example does this.
 - Calls take atomic arguments only, not slices, arrays or structs.
+- Pricing. Steps are counted and capped but cost nothing. Metered fees wait
+  until open submission or several publishers need them (D180).

@@ -13,13 +13,19 @@ import (
 
 // Spec pins what makes the state image of a chain the same on every
 // node: the language version and the memory sizes, which are all stored in
-// the image.
+// the image, and the most steps one call may take.
 type Spec struct {
 	SpecLanguageVersion int64
 	SpecHeapInitial     valuetypes.Pointer
 	SpecHeapMax         valuetypes.Pointer
 	SpecStackSize       valuetypes.Pointer
+	SpecStepLimit       uint64
 }
+
+// SpecStepLimitDefault is the step_limit cx chain spec prints, about 245
+// times the longest step of the examples, a genetic.cx call of 40928 steps,
+// and under a second of the native old loop, see docs/Chain.md.
+const SpecStepLimitDefault = 10_000_000
 
 // chainSpecSection names the section of a chain spec file.
 const chainSpecSection = "chain"
@@ -30,6 +36,7 @@ const (
 	chainSpecKeyHeapInitial     = "heap_initial"
 	chainSpecKeyHeapMax         = "heap_max"
 	chainSpecKeyStackSize       = "stack_size"
+	chainSpecKeyStepLimit       = "step_limit"
 )
 
 // SpecRead reads a chain spec in the CX text form, a [chain] section
@@ -58,7 +65,7 @@ func SpecRead(content []byte) (Spec, *Refusal) {
 				return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: %s is given twice", entry.TextSectionEntryLine, fields[0])
 			}
 			seen[fields[0]] = true
-			if fields[0] != chainSpecKeyLanguageVersion && value > math.MaxInt32 {
+			if fields[0] != chainSpecKeyLanguageVersion && fields[0] != chainSpecKeyStepLimit && value > math.MaxInt32 {
 				return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: %s is above %d", entry.TextSectionEntryLine, fields[0], math.MaxInt32)
 			}
 			switch fields[0] {
@@ -70,12 +77,14 @@ func SpecRead(content []byte) (Spec, *Refusal) {
 				spec.SpecHeapMax = specMemorySize(value)
 			case chainSpecKeyStackSize:
 				spec.SpecStackSize = specMemorySize(value)
+			case chainSpecKeyStepLimit:
+				spec.SpecStepLimit = uint64(value)
 			default:
 				return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: unknown key %s", entry.TextSectionEntryLine, fields[0])
 			}
 		}
 	}
-	for _, key := range []string{chainSpecKeyLanguageVersion, chainSpecKeyHeapInitial, chainSpecKeyHeapMax, chainSpecKeyStackSize} {
+	for _, key := range []string{chainSpecKeyLanguageVersion, chainSpecKeyHeapInitial, chainSpecKeyHeapMax, chainSpecKeyStackSize, chainSpecKeyStepLimit} {
 		if !seen[key] {
 			return spec, refusalNew(RefusalCodeSpec, "chain spec: %s is missing", key)
 		}
@@ -100,6 +109,7 @@ func SpecWrite(spec Spec) []byte {
 		fmt.Sprintf("%s %d", chainSpecKeyHeapInitial, spec.SpecHeapInitial),
 		fmt.Sprintf("%s %d", chainSpecKeyHeapMax, spec.SpecHeapMax),
 		fmt.Sprintf("%s %d", chainSpecKeyStackSize, spec.SpecStackSize),
+		fmt.Sprintf("%s %d", chainSpecKeyStepLimit, spec.SpecStepLimit),
 	} {
 		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: line})
 	}
@@ -112,6 +122,9 @@ func SpecWrite(spec Spec) []byte {
 func SpecCheck(spec Spec) *Refusal {
 	if spec.SpecLanguageVersion != opcodetable.LanguageVersionCurrent {
 		return refusalNew(RefusalCodeSpec, "chain spec: language version %d, this cx runs %d", spec.SpecLanguageVersion, opcodetable.LanguageVersionCurrent)
+	}
+	if spec.SpecStepLimit == 0 {
+		return refusalNew(RefusalCodeSpec, "chain spec: step_limit is 0, a call would have no limit")
 	}
 	if spec.SpecHeapInitial > spec.SpecHeapMax {
 		return refusalNew(RefusalCodeSpec, "chain spec: heap_initial %d is above heap_max %d", spec.SpecHeapInitial, spec.SpecHeapMax)

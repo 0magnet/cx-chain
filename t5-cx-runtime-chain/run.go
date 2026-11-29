@@ -7,6 +7,7 @@ package chain
 import (
 	"crypto/sha256"
 
+	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 	// GCREACH: t3-cx-core-ast owns the heap and the GC roots. Genesis and apply run the old
 	// loop, see docs/GarbageCollector.md.
@@ -18,11 +19,13 @@ import (
 
 // Step is one step of a chain, genesis or a call: the hash of the
 // state it starts from, the state it ends with and the hash of that state.
-// Genesis starts from the compiled program before it runs.
+// Genesis starts from the compiled program before it runs. StepStepCount
+// is the steps the run took, see chainStepLimitSet.
 type Step struct {
 	StepPreviousHash [sha256.Size]byte
 	StepState        []byte
 	StepHash         [sha256.Size]byte
+	StepStepCount    uint64
 }
 
 // StateHash returns the hash of state, the sha256 of the image.
@@ -41,6 +44,9 @@ func StepGenesis(prgrm *ast.CXProgram, spec Spec) (Step, *Refusal) {
 	if problem := modeRefusal(prgrm); problem != nil {
 		return step, problem
 	}
+	if problem := recursionRefusal(prgrm); problem != nil {
+		return step, problem
+	}
 	modeLibrariesClear(prgrm)
 	if problem := chainMemoryCheck(prgrm, spec); problem != nil {
 		return step, problem
@@ -54,7 +60,11 @@ func StepGenesis(prgrm *ast.CXProgram, spec Spec) (Step, *Refusal) {
 	step.StepPreviousHash = StateHash(compiled)
 	modeRandomSeed(prgrm, step.StepPreviousHash)
 	interpreter.RunPrepare(prgrm)
-	if err := interpreter.RunCompiled(prgrm, 0, nil); err != nil {
+	chainStepLimitSet(prgrm, spec)
+	defer chainStepLimitSet(prgrm, Spec{})
+	err = interpreter.RunCompiled(prgrm, 0, nil)
+	step.StepStepCount = prgrm.ProgramStepCount
+	if err != nil {
 		return step, refusalNew(RefusalCodeRun, "genesis: %v", err)
 	}
 	if problem := chainRunCheck(prgrm, "genesis"); problem != nil {
@@ -83,6 +93,9 @@ func StepApply(state []byte, spec Spec, call Call) (Step, *Refusal) {
 	if problem := modeRefusal(prgrm); problem != nil {
 		return step, problem
 	}
+	if problem := recursionRefusal(prgrm); problem != nil {
+		return step, problem
+	}
 	modeLibrariesClear(prgrm)
 	modeRandomSeed(prgrm, step.StepPreviousHash)
 	prgrm.CxIrState.CxIrStateManagerGrowBoundary()
@@ -96,7 +109,10 @@ func StepApply(state []byte, spec Spec, call Call) (Step, *Refusal) {
 	if problem != nil {
 		return step, problem
 	}
-	if err := interpreter.RunFunctionCall(prgrm, prgrm.CXProgramFunctionGid(fn), inputs); err != nil {
+	chainStepLimitSet(prgrm, spec)
+	err = interpreter.RunFunctionCall(prgrm, prgrm.CXProgramFunctionGid(fn), inputs)
+	step.StepStepCount = prgrm.ProgramStepCount
+	if err != nil {
 		return step, refusalNew(RefusalCodeRun, "call %s: %v", call.CallFunction, err)
 	}
 	if problem := chainRunCheck(prgrm, "call "+call.CallFunction); problem != nil {
@@ -119,6 +135,9 @@ func chainMemoryCheck(prgrm *ast.CXProgram, spec Spec) *Refusal {
 func chainRunCheck(prgrm *ast.CXProgram, step string) *Refusal {
 	if prgrm.RuntimeError.RuntimeErrorRecordRaised {
 		code := printer.RuntimeErrorPrint(prgrm)
+		if code == valuetypes.CXRuntimeStepLimit {
+			return refusalNew(RefusalCodeStepLimit, "%s reached the step limit of %d steps", step, prgrm.ProgramStepLimit)
+		}
 		return refusalNew(RefusalCodeRun, "%s ended with a runtime error, exit code %d", step, code)
 	}
 	if opcodes.AssertFailed() {
@@ -143,4 +162,12 @@ func chainStepFinish(prgrm *ast.CXProgram, step Step) (Step, *Refusal) {
 	step.StepState = state
 	step.StepHash = StateHash(state)
 	return step, nil
+}
+
+// chainStepLimitSet makes the next run of prgrm count its steps from 0 and
+// stop at the step_limit of spec. A step is one expression of the old loop
+// that is not a line marker, see docs/Chain.md. Spec{} turns the limit off.
+func chainStepLimitSet(prgrm *ast.CXProgram, spec Spec) {
+	prgrm.ProgramStepLimit = spec.SpecStepLimit
+	prgrm.ProgramStepCount = 0
 }

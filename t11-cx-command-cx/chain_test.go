@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -295,6 +296,7 @@ func TestChainTamperedRefused(t *testing.T) {
 		{"state hash", func(entry *chain.LogEntry) { entry.LogEntryStateHash[0] ^= 1 }},
 		{"previous hash", func(entry *chain.LogEntry) { entry.LogEntryPreviousHash[0] ^= 1 }},
 		{"sequence", func(entry *chain.LogEntry) { entry.LogEntrySequence++ }},
+		{"step count", func(entry *chain.LogEntry) { entry.LogEntryStepCount++ }},
 	}
 	for _, tamper := range tampers {
 		for _, signAgain := range []bool{false, true} {
@@ -322,5 +324,130 @@ func TestChainTamperedRefused(t *testing.T) {
 	captureStdout(t, func() { _, problem = chain.LogReplay(astbuild.AST, spec, entries, otherPublicKey) })
 	if problem == nil {
 		t.Error("a log replayed with another public key was not refused")
+	}
+}
+
+// chainTestApplyRefusal runs the call text on state and returns its
+// refusal, failing when there is none.
+func chainTestApplyRefusal(t *testing.T, spec chain.Spec, state []byte, text string) *chain.Refusal {
+	t.Helper()
+	call, problem := chain.CallParse(text)
+	if problem != nil {
+		t.Fatal(problem.RefusalMessage)
+	}
+	captureStdout(t, func() { _, problem = chain.StepApply(state, spec, call) })
+	if problem == nil {
+		t.Fatalf("call %s was not refused", text)
+	}
+	return problem
+}
+
+// TestChainStepLimit stops a call that never ends at the step limit with
+// the state unchanged, and the next call works. A call that takes exactly
+// the limit passes, and one step less refuses it.
+func TestChainStepLimit(t *testing.T) {
+	spec := chainSpecDefault()
+	step, _ := chainTestGenesis(t, spec, "loop.cx")
+	before := append([]byte(nil), step.StepState...)
+	problem := chainTestApplyRefusal(t, spec, step.StepState, "bc.spin")
+	if problem.RefusalCode != chain.RefusalCodeStepLimit {
+		t.Fatalf("bc.spin: %d %s, want the step limit", problem.RefusalCode, problem.RefusalMessage)
+	}
+	if !bytes.Equal(before, step.StepState) {
+		t.Fatal("the refused call changed the state")
+	}
+	next, printed := chainTestApply(t, spec, step.StepState, "bc.count 3")
+	if printed != "counter 3\n" || next.StepStepCount != 20 {
+		t.Fatalf("bc.count 3 after the refused call printed %q in %d steps", printed, next.StepStepCount)
+	}
+	exact := spec
+	exact.SpecStepLimit = 5*100 + 5
+	if counted, _ := chainTestApply(t, exact, step.StepState, "bc.count 100"); counted.StepStepCount != exact.SpecStepLimit {
+		t.Fatalf("bc.count 100 took %d steps, want %d", counted.StepStepCount, exact.SpecStepLimit)
+	}
+	exact.SpecStepLimit--
+	if problem := chainTestApplyRefusal(t, exact, step.StepState, "bc.count 100"); problem.RefusalCode != chain.RefusalCodeStepLimit {
+		t.Fatalf("bc.count 100 one step over: %s", problem.RefusalMessage)
+	}
+}
+
+// TestChainStepLimitGenesis stops a genesis that never ends.
+func TestChainStepLimitGenesis(t *testing.T) {
+	spec := chainSpecDefault()
+	spec.SpecStepLimit = 1000
+	initProgram()
+	chain.SpecMemoryApply(spec)
+	compileRunSources(t, []string{"spin.cx"}, []string{"package main\nfunc main() {\n\tfor true {\n\t}\n}\n"})
+	var problem *chain.Refusal
+	captureStdout(t, func() { _, problem = chain.StepGenesis(astbuild.AST, spec) })
+	if problem == nil || problem.RefusalCode != chain.RefusalCodeStepLimit {
+		t.Fatalf("genesis that never ends: %v", problem)
+	}
+}
+
+// chainTestStepCounts are the steps of genesis and the calls of each
+// example, the same on every host. Only genesis of genetic.cx is here, as its
+// calls draw from rand seeded with the state hash, which a compile in this
+// process changes (TestChainGeneticSeeded). check-chain-386.sh and
+// check-chain-wasm.sh compare every count of cx with cx386 and cx.wasm.
+var chainTestStepCounts = map[string][]uint64{
+	"counter.cx":  {0, 2, 2, 2, 2},
+	"genetic.cx":  {1239},
+	"slices.cx":   {71, 2, 2, 82},
+	"contract.cx": {22, 1, 1, 29},
+}
+
+// TestChainStepCounts publishes each example and checks its step counts.
+func TestChainStepCounts(t *testing.T) {
+	spec := chainSpecDefault()
+	_, secretKey := cipher.GenerateKeyPair()
+	for name, want := range chainTestStepCounts {
+		chainTestCompile(t, spec, name)
+		var steps []chain.Step
+		var problem *chain.Refusal
+		captureStdout(t, func() { steps, _, problem = chain.LogPublish(astbuild.AST, spec, chainTestCalls(t, name), secretKey) })
+		if problem != nil {
+			t.Fatalf("%s: %s", name, problem.RefusalMessage)
+		}
+		got := make([]uint64, min(len(steps), len(want)))
+		for index := range got {
+			got[index] = steps[index].StepStepCount
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s took %v steps, want %v", name, got, want)
+		}
+	}
+}
+
+// TestChainRecursionRefused refuses at genesis a program with a cycle of
+// calls, direct or mutual, and names the cycle.
+func TestChainRecursionRefused(t *testing.T) {
+	spec := chainSpecDefault()
+	for _, test := range []struct {
+		source string
+		cycle  string
+	}{
+		{"package main\nfunc down(n i32) {\n\tif n > 0 {\n\t\tdown(n - 1)\n\t}\n}\nfunc main() {\n\tdown(3)\n}\n", "main.down -> main.down"},
+		{"package bc\nfunc even(n i32) (r bool) {\n\tr = true\n\tif n > 0 {\n\t\tr = odd(n - 1)\n\t}\n}\nfunc odd(n i32) (r bool) {\n\tif n > 0 {\n\t\tr = third(n - 1)\n\t}\n}\nfunc third(n i32) (r bool) {\n\tr = even(n)\n}\npackage main\nfunc main() {\n}\n", "bc."},
+	} {
+		initProgram()
+		chain.SpecMemoryApply(spec)
+		compileRunSources(t, []string{"recursive.cx"}, []string{test.source})
+		var problem *chain.Refusal
+		captureStdout(t, func() { _, problem = chain.StepGenesis(astbuild.AST, spec) })
+		if problem == nil || problem.RefusalCode != chain.RefusalCodeRecursion || !strings.Contains(problem.RefusalMessage, test.cycle) {
+			t.Errorf("genesis of %q: %v, want a recursion refusal naming %s", test.source, problem, test.cycle)
+			continue
+		}
+		t.Log(problem.RefusalMessage)
+	}
+}
+
+// TestChainLogFormatOld refuses a log of format 1, written before step
+// counts, with a message that says so.
+func TestChainLogFormatOld(t *testing.T) {
+	old := "# CX chain log, see docs/Chain.md\n[entries] sequence previous-hash state-hash signature call\n"
+	if _, problem := chain.LogRead([]byte(old)); problem == nil || !strings.Contains(problem.RefusalMessage, "format 1") {
+		t.Fatalf("a log of format 1: %v", problem)
 	}
 }

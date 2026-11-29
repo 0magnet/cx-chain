@@ -135,13 +135,14 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 }
 
 // chainSpecDefault is the spec cx chain spec prints: this language version
-// and the memory sizes cx runs with by default.
+// the memory sizes cx runs with by default and the default step limit.
 func chainSpecDefault() chain.Spec {
 	return chain.Spec{
 		SpecLanguageVersion: opcodetable.LanguageVersionCurrent,
 		SpecHeapInitial:     opcodetable.HeapSizeInit,
 		SpecHeapMax:         opcodetable.MaxHeapSize,
 		SpecStackSize:       opcodetable.StackSize,
+		SpecStepLimit:       chain.SpecStepLimitDefault,
 	}
 }
 
@@ -341,11 +342,11 @@ func chainReplayRun(options chainOptions) int {
 	return valuetypes.CXSuccess
 }
 
-// chainStepsPrint prints the sequence number and the state hash of each
-// step, one per line.
+// chainStepsPrint prints the sequence number, the step count and the state
+// hash of each step, one per line.
 func chainStepsPrint(steps []chain.Step) {
 	for sequence, step := range steps {
-		fmt.Printf("%d %x\n", sequence, step.StepHash)
+		fmt.Printf("%d %d %x\n", sequence, step.StepStepCount, step.StepHash)
 	}
 }
 
@@ -365,8 +366,8 @@ func chainUsagePrint() {
 
 Runs a CX program as the state of a chain, see docs/Chain.md.
 
-spec      Prints a chain spec with this language version and the default
-          memory sizes.
+spec      Prints a chain spec with this language version, the default
+          memory sizes and the default step limit of a call.
 genesis   Compiles the program, runs *init and main once and writes the
           state, chain.cxstate without -o. Prints the state hash.
 apply     Loads the state, calls a function already in it with the
@@ -375,11 +376,13 @@ apply     Loads the state, calls a function already in it with the
 key       Prints a new secp256k1 key pair for a publisher, as hex.
 publish   Runs genesis and each call of --calls, one per line, and writes
           a log with one entry per step, signed with the secret key in
-          the file --secret-key names. chain.cxlog without -o.
+          the file --secret-key names. chain.cxlog without -o. Prints
+          the sequence, step count and hash of each step.
 replay    Runs the program and the calls of the log from scratch and
-          checks every entry: the signature by --public-key, the order
-          and both state hashes. Prints the sequence and hash of each
-          step, and exits with 64 at the first entry it refuses.
+          checks every entry: the signature by --public-key, the order,
+          both state hashes and the step count. Prints the sequence, step
+          count and hash of each step, and exits with 64 at the first
+          entry it refuses.
 
 The state hash is the sha256 of the state file, the canonical image of the
 program and its memory.

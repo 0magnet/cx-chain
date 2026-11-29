@@ -1,0 +1,22 @@
+package bc
+
+var counter i32
+
+// spin never ends, so a chain call of it stops at the step limit.
+func spin() {
+	for true {
+	}
+}
+
+func count(n i32) { global counter
+	var i i32
+	for i = 0; i < n; i++ {
+		counter++
+	}
+	printf("counter %d\n", counter)
+}
+
+package main
+
+func main() {
+}

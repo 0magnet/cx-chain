@@ -15,37 +15,49 @@ import (
 )
 
 // LogEntry is one signed entry of a chain log, a step written down: its
-// sequence number, the hash it starts from, the hash it ends with and the
-// call. Sequence 0 is genesis, which has no call.
+// sequence number, the hash it starts from, the hash it ends with, the
+// steps it took and the call. Sequence 0 is genesis, which has no call.
 type LogEntry struct {
 	LogEntrySequence     uint64
 	LogEntryPreviousHash [sha256.Size]byte
 	LogEntryStateHash    [sha256.Size]byte
+	LogEntryStepCount    uint64
 	LogEntryCall         string
 	LogEntrySignature    cipher.Sig
 }
 
 // logEntryDomain starts the bytes an entry signs, so a signature over an
 // entry is never valid for anything else.
-const logEntryDomain = "cx chain log entry 1\n"
+const logEntryDomain = "cx chain log entry 2\n"
 
-// logSection names the section of a log file.
+// logSection names the section of a log file that holds the entries.
 const logSection = "entries"
 
+// logFormatSection names the section of a log file that holds its format,
+// logFormatKey and logFormatVersion. Format 1, before step counts, had no
+// such section.
+const (
+	logFormatSection = "log"
+	logFormatKey     = "format"
+	logFormatVersion = 2
+)
+
 // LogEntryHash returns the hash an entry is signed over: the sha256 of the
-// domain, the sequence number, both state hashes and the call text.
+// domain, the sequence number, both state hashes, the step count and the
+// call text.
 func LogEntryHash(entry LogEntry) cipher.SHA256 {
 	message := []byte(logEntryDomain)
 	message = binary.BigEndian.AppendUint64(message, entry.LogEntrySequence)
 	message = append(message, entry.LogEntryPreviousHash[:]...)
 	message = append(message, entry.LogEntryStateHash[:]...)
+	message = binary.BigEndian.AppendUint64(message, entry.LogEntryStepCount)
 	message = append(message, entry.LogEntryCall...)
 	return cipher.SumSHA256(message)
 }
 
 // LogEntrySign returns entry made from step and signed with secretKey.
 func LogEntrySign(sequence uint64, call string, step Step, secretKey cipher.SecKey) (LogEntry, *Refusal) {
-	entry := LogEntry{LogEntrySequence: sequence, LogEntryPreviousHash: step.StepPreviousHash, LogEntryStateHash: step.StepHash, LogEntryCall: call}
+	entry := LogEntry{LogEntrySequence: sequence, LogEntryPreviousHash: step.StepPreviousHash, LogEntryStateHash: step.StepHash, LogEntryStepCount: step.StepStepCount, LogEntryCall: call}
 	signature, err := cipher.SignHash(LogEntryHash(entry), secretKey)
 	if err != nil {
 		return entry, refusalNew(RefusalCodeEntry, "entry %d does not sign: %v", sequence, err)
@@ -62,28 +74,35 @@ func LogEntryVerify(entry LogEntry, publicKey cipher.PubKey) *Refusal {
 	return nil
 }
 
-// LogWrite returns entries in the CX text form, one line per entry.
+// LogWrite returns entries in the CX text form, the format section and
+// then one line per entry.
 func LogWrite(entries []LogEntry) []byte {
-	section := textsections.TextSection{TextSectionName: logSection, TextSectionColumns: []string{"sequence", "previous-hash", "state-hash", "signature", "call"}}
+	format := textsections.TextSection{TextSectionName: logFormatSection, TextSectionColumns: []string{"key", "value"}}
+	format.TextSectionEntries = []textsections.TextSectionEntry{{TextSectionEntryText: fmt.Sprintf("%s %d", logFormatKey, logFormatVersion)}}
+	section := textsections.TextSection{TextSectionName: logSection, TextSectionColumns: []string{"sequence", "previous-hash", "state-hash", "steps", "signature", "call"}}
 	for _, entry := range entries {
-		line := fmt.Sprintf("%d %x %x %s", entry.LogEntrySequence, entry.LogEntryPreviousHash, entry.LogEntryStateHash, entry.LogEntrySignature.Hex())
+		line := fmt.Sprintf("%d %x %x %d %s", entry.LogEntrySequence, entry.LogEntryPreviousHash, entry.LogEntryStateHash, entry.LogEntryStepCount, entry.LogEntrySignature.Hex())
 		if entry.LogEntryCall != "" {
 			line += " " + entry.LogEntryCall
 		}
 		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: line})
 	}
-	return textsections.TextSectionsWrite([]string{"CX chain log, see docs/Chain.md"}, []textsections.TextSection{section})
+	return textsections.TextSectionsWrite([]string{"CX chain log, see docs/Chain.md"}, []textsections.TextSection{format, section})
 }
 
-// LogRead reads the entries LogWrite writes. It checks the form of each
-// line, not the signatures or the hashes, which LogReplay checks.
+// LogRead reads the entries LogWrite writes. It checks the format and the
+// form of each line, not the signatures or the hashes, which LogReplay
+// checks. A log of another format is refused.
 func LogRead(content []byte) ([]LogEntry, *Refusal) {
 	sections, err := textsections.TextSectionsRead(content)
 	if err != nil {
 		return nil, refusalNew(RefusalCodeEntry, "chain log: %v", err)
 	}
+	if problem := logFormatCheck(sections); problem != nil {
+		return nil, problem
+	}
 	var entries []LogEntry
-	for _, section := range sections {
+	for _, section := range sections[1:] {
 		if section.TextSectionName != logSection {
 			return nil, refusalNew(RefusalCodeEntry, "chain log: unknown section [%s]", section.TextSectionName)
 		}
@@ -98,12 +117,26 @@ func LogRead(content []byte) ([]LogEntry, *Refusal) {
 	return entries, nil
 }
 
+// logFormatCheck returns nil when the first of sections is the format
+// section of a log this cx reads.
+func logFormatCheck(sections []textsections.TextSection) *Refusal {
+	if len(sections) == 0 || sections[0].TextSectionName != logFormatSection {
+		return refusalNew(RefusalCodeEntry, "chain log: no [%s] section, a log of format 1 written before steps were recorded, this cx reads format %d, publish the chain again", logFormatSection, logFormatVersion)
+	}
+	want := fmt.Sprintf("%s %d", logFormatKey, logFormatVersion)
+	format := sections[0].TextSectionEntries
+	if len(format) != 1 || strings.Join(strings.Fields(format[0].TextSectionEntryText), " ") != want {
+		return refusalNew(RefusalCodeEntry, "chain log: the [%s] section must hold only %q, this cx reads format %d", logFormatSection, want, logFormatVersion)
+	}
+	return nil
+}
+
 // logEntryParse reads one entry line of a log.
 func logEntryParse(text string) (LogEntry, *Refusal) {
 	var entry LogEntry
-	fields := strings.SplitN(text, " ", 5)
-	if len(fields) < 4 {
-		return entry, refusalNew(RefusalCodeEntry, "want a sequence, two hashes, a signature and a call")
+	fields := strings.SplitN(text, " ", 6)
+	if len(fields) < 5 {
+		return entry, refusalNew(RefusalCodeEntry, "want a sequence, two hashes, a step count, a signature and a call")
 	}
 	sequence, err := strconv.ParseUint(fields[0], 10, 64)
 	if err != nil {
@@ -117,13 +150,18 @@ func logEntryParse(text string) (LogEntry, *Refusal) {
 		}
 		copy(hash[:], decoded)
 	}
-	signature, err := cipher.SigFromHex(fields[3])
+	stepCount, err := strconv.ParseUint(fields[3], 10, 64)
 	if err != nil {
-		return entry, refusalNew(RefusalCodeEntry, "%q is not a signature", fields[3])
+		return entry, refusalNew(RefusalCodeEntry, "%q is not a step count", fields[3])
+	}
+	entry.LogEntryStepCount = stepCount
+	signature, err := cipher.SigFromHex(fields[4])
+	if err != nil {
+		return entry, refusalNew(RefusalCodeEntry, "%q is not a signature", fields[4])
 	}
 	entry.LogEntrySignature = signature
-	if len(fields) == 5 {
-		entry.LogEntryCall = fields[4]
+	if len(fields) == 6 {
+		entry.LogEntryCall = fields[5]
 	}
 	return entry, nil
 }
@@ -160,7 +198,7 @@ func LogPublish(prgrm *ast.CXProgram, spec Spec, calls []Call, secretKey cipher.
 // LogReplay checks entries from scratch, the work of every other node: it
 // runs genesis on the compiled prgrm and then the call of each entry, and
 // refuses the first entry that publicKey did not sign, that is out of
-// order, or whose hashes are not the ones the replay reaches. It returns
+// order, or whose hashes or step count are not the ones the replay reaches. It returns
 // the steps up to the refused entry.
 func LogReplay(prgrm *ast.CXProgram, spec Spec, entries []LogEntry, publicKey cipher.PubKey) ([]Step, *Refusal) {
 	var steps []Step
@@ -193,6 +231,9 @@ func LogReplay(prgrm *ast.CXProgram, spec Spec, entries []LogEntry, publicKey ci
 		}
 		if entry.LogEntryPreviousHash != step.StepPreviousHash || entry.LogEntryStateHash != step.StepHash {
 			return steps, refusalNew(RefusalCodeEntry, "entry %d says %x to %x, the replay gives %x to %x", index, entry.LogEntryPreviousHash, entry.LogEntryStateHash, step.StepPreviousHash, step.StepHash)
+		}
+		if entry.LogEntryStepCount != step.StepStepCount {
+			return steps, refusalNew(RefusalCodeEntry, "entry %d says %d steps, the replay takes %d", index, entry.LogEntryStepCount, step.StepStepCount)
 		}
 		steps = append(steps, step)
 	}

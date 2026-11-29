@@ -1,7 +1,9 @@
 #!/bin/sh
 # Runs the two node proof of docs/Chain.md across hosts. The native cx
 # publishes a log for each chain example, cx.wasm under Node replays it and
-# must print the same, and a log with one call changed is refused.
+# must print the same, and a log with one call or one step count changed is
+# refused. A call that never ends stops at the step limit on cx.wasm with the
+# state unchanged, and the next call gives the state of the native cx.
 # Usage: check-chain-wasm.sh path/to/cx path/to/cx.wasm
 set -e
 cx=$1
@@ -17,7 +19,7 @@ for program in counter genetic slices contract; do
 	"$cx" chain publish --spec "$dir/spec" --calls "$examples/$program.calls" --secret-key "$dir/secret" -o "$dir/$program.log" "$examples/$program.cx" >"$dir/$program.native"
 	$wasm chain replay --spec "$dir/spec" --log "$dir/$program.log" --public-key "$key" "$examples/$program.cx" >"$dir/$program.wasm"
 	diff "$dir/$program.native" "$dir/$program.wasm"
-	echo "$program: native and cx.wasm agree, final state $(tail -n 1 "$dir/$program.wasm")"
+	echo "$program: native and cx.wasm agree, last step and state $(tail -n 1 "$dir/$program.wasm")"
 done
 sed 's/ bc.addCounter "10"$/ bc.addCounter "11"/' "$dir/counter.log" >"$dir/tampered.log"
 if $wasm chain replay --spec "$dir/spec" --log "$dir/tampered.log" --public-key "$key" "$examples/counter.cx" >/dev/null 2>"$dir/tampered.err"; then
@@ -25,3 +27,22 @@ if $wasm chain replay --spec "$dir/spec" --log "$dir/tampered.log" --public-key 
 	exit 1
 fi
 echo "tampered counter log: $(cat "$dir/tampered.err")"
+awk '$1 == 2 && NF >= 5 { $4 = $4 + 1 } { print }' "$dir/counter.log" >"$dir/steps.log"
+if $wasm chain replay --spec "$dir/spec" --log "$dir/steps.log" --public-key "$key" "$examples/counter.cx" >/dev/null 2>"$dir/steps.err"; then
+	echo "cx.wasm replayed a counter log with a changed step count"
+	exit 1
+fi
+echo "changed step count: $(cat "$dir/steps.err")"
+"$cx" chain genesis --spec "$dir/spec" -o "$dir/loop.state" "$examples/loop.cx" >/dev/null
+cp "$dir/loop.state" "$dir/loop.before"
+if $wasm chain apply --spec "$dir/spec" --state "$dir/loop.state" --call bc.spin >/dev/null 2>"$dir/spin.err"; then
+	echo "cx.wasm ran bc.spin to an end"
+	exit 1
+fi
+grep -q "reached the step limit" "$dir/spin.err"
+cmp "$dir/loop.state" "$dir/loop.before"
+echo "bc.spin on cx.wasm: $(tail -n 1 "$dir/spin.err"), state unchanged"
+$wasm chain apply --spec "$dir/spec" --state "$dir/loop.state" -o "$dir/loop.wasm" --call bc.count 3 >"$dir/count.wasm"
+"$cx" chain apply --spec "$dir/spec" --state "$dir/loop.before" -o "$dir/loop.native" --call bc.count 3 >"$dir/count.native"
+diff "$dir/count.native" "$dir/count.wasm"
+echo "bc.count 3 after it: native and cx.wasm agree, state $(tail -n 1 "$dir/count.wasm")"

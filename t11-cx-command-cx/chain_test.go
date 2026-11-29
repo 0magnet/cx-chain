@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -157,5 +158,48 @@ func TestChainCallText(t *testing.T) {
 	read, problem := chain.CallParse(chain.CallText(call))
 	if problem != nil || read.CallFunction != call.CallFunction || strings.Join(read.CallArguments, "|") != strings.Join(call.CallArguments, "|") {
 		t.Fatalf("read back %+v, %v, want %+v", read, problem, call)
+	}
+}
+
+// TestChainGeneticSeeded runs genetic, whose rand calls draw from the
+// source seeded with the hash of the state before each step. Two replays of
+// the same calls give the same output and hashes, which the old chains did
+// not. A fresh compile in this process names its temporaries apart, so the
+// replays share one genesis, and cx chain replay checks genesis.
+func TestChainGeneticSeeded(t *testing.T) {
+	spec := chainSpecDefault()
+	genesis, _ := chainTestGenesis(t, spec, "genetic.cx")
+	var hashes []string
+	var outputs []string
+	for run := 0; run < 2; run++ {
+		next, printed := chainTestApply(t, spec, genesis.StepState, "bc.reproduce 10")
+		again, printedAgain := chainTestApply(t, spec, next.StepState, "bc.reproduce 10")
+		if !strings.Contains(printedAgain, "Iteration 11,") {
+			t.Fatalf("the second call printed %q, want it to go on from iteration 11", printedAgain)
+		}
+		hashes = append(hashes, fmt.Sprintf("%x %x", next.StepHash, again.StepHash))
+		outputs = append(outputs, printed+printedAgain)
+	}
+	if hashes[0] != hashes[1] || outputs[0] != outputs[1] {
+		t.Fatalf("two replays differ:\n%s\n%s\n%s\n%s", hashes[0], hashes[1], outputs[0], outputs[1])
+	}
+}
+
+// TestChainModeRefused refuses at genesis a program that calls a library,
+// reads the clock or calls a float function that depends on the host.
+func TestChainModeRefused(t *testing.T) {
+	spec := chainSpecDefault()
+	for _, source := range []string{
+		"package main\nimport \"sys/time\"\nfunc main() {\n\tvar t i64\n\tt = time.UnixNano()\n\ti64.print(t)\n}\n",
+		"package main\nfunc main() {\n\tvar x f64\n\tx = f64.sin(1.0D)\n\tf64.print(x)\n}\n",
+		"package main\nimport \"sys/cipher\"\nfunc main() {\n\tvar pubKey []ui8\n\tvar secKey []ui8\n\tpubKey, secKey = cipher.KeyPairGenerate()\n\ti32.print(len(pubKey) + len(secKey))\n}\n",
+	} {
+		initProgram()
+		chain.SpecMemoryApply(spec)
+		compileRunSources(t, []string{"refused.cx"}, []string{source})
+		_, problem := chain.StepGenesis(astbuild.AST, spec)
+		if problem == nil || problem.RefusalCode != chain.RefusalCodeOperation {
+			t.Errorf("genesis of %q was not refused: %v", source, problem)
+		}
 	}
 }

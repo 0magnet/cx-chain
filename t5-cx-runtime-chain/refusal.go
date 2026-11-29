@@ -6,10 +6,11 @@ import "fmt"
 type RefusalCode uint32
 
 const (
-	RefusalCodeSpec  RefusalCode = 2001
-	RefusalCodeState RefusalCode = 2002
-	RefusalCodeCall  RefusalCode = 2003
-	RefusalCodeRun   RefusalCode = 2004
+	RefusalCodeSpec      RefusalCode = 2001
+	RefusalCodeState     RefusalCode = 2002
+	RefusalCodeCall      RefusalCode = 2003
+	RefusalCodeRun       RefusalCode = 2004
+	RefusalCodeOperation RefusalCode = 2005
 )
 
 // Refusal is a failure of a chain spec, state or call. A peer can send

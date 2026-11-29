@@ -38,6 +38,10 @@ func StepGenesis(prgrm *ast.CXProgram, spec Spec) (Step, *Refusal) {
 	if problem := SpecCheck(spec); problem != nil {
 		return step, problem
 	}
+	if problem := modeRefusal(prgrm); problem != nil {
+		return step, problem
+	}
+	modeLibrariesClear(prgrm)
 	if problem := chainMemoryCheck(prgrm, spec); problem != nil {
 		return step, problem
 	}
@@ -48,6 +52,7 @@ func StepGenesis(prgrm *ast.CXProgram, spec Spec) (Step, *Refusal) {
 		return step, refusalNew(RefusalCodeState, "the compiled program does not serialize: %v", err)
 	}
 	step.StepPreviousHash = StateHash(compiled)
+	modeRandomSeed(prgrm, step.StepPreviousHash)
 	interpreter.RunPrepare(prgrm)
 	if err := interpreter.RunCompiled(prgrm, 0, nil); err != nil {
 		return step, refusalNew(RefusalCodeRun, "genesis: %v", err)
@@ -75,6 +80,11 @@ func StepApply(state []byte, spec Spec, call Call) (Step, *Refusal) {
 	if problem := chainMemoryCheck(prgrm, spec); problem != nil {
 		return step, problem
 	}
+	if problem := modeRefusal(prgrm); problem != nil {
+		return step, problem
+	}
+	modeLibrariesClear(prgrm)
+	modeRandomSeed(prgrm, step.StepPreviousHash)
 	prgrm.CxIrState.CxIrStateManagerGrowBoundary()
 	prgrm.CxIrState.StringPool.StringPoolFreeze()
 	fn, problem := chainCallFunction(prgrm, call)

@@ -38,6 +38,26 @@ the call stack emptied, as no frame is live between two calls. Globals, the
 data segment and the heap stay, so slices and strs survive. The state hash is
 the sha256 of the state file.
 
+## Chain mode
+
+Genesis and every call run in chain mode, so the same state and call give
+the same next state on every host, native or js/wasm, 32 or 64 bit.
+
+- A program that uses a system library is refused before it runs: `file`,
+  `net`, `osproc`, `cipher`, `terminal`, `reflect`, `serialize`, `meta`,
+  `cxir` and `compiler`. So is anything of `sys/os` such as `sys/time`, and
+  the graphics libraries. A chain program reads nothing of its host.
+- The float functions that Go computes with assembly on some hosts are
+  refused: `pow`, `sin`, `cos`, `asin`, `acos`, `log`, `log2` and `log10`
+  of `f32` and `f64`. Arithmetic, `sqrt`, `abs`, `min` and `max` are exact
+  and allowed.
+- `i32.rand` and the other rand functions draw from ChaCha8 seeded with the
+  hash of the state the step starts from. Genesis starts from the compiled
+  program before it runs. The seed is not stored, as the state gives it.
+- No library is enabled in the state, whatever the flags of cx, so the
+  image does not depend on them.
+- Only the old loop runs a chain, as vm has no heap.
+
 ## Commands
 
 ```

@@ -38,6 +38,12 @@ the call stack emptied, as no frame is live between two calls. Globals, the
 data segment and the heap stay, so slices and strs survive. The state hash is
 the sha256 of the state file.
 
+A damaged state is refused, never run. `ast.Deserialize` checks the sections
+and then every reference from one table of the program to another, such as
+a package index or a function Gid, and fails with an error naming the first
+one that is not in the program. `TestChainStateDamaged` applies a call to
+damaged states.
+
 ## Chain mode
 
 Genesis and every call run in chain mode, so the same state and call give

@@ -1,0 +1,18 @@
+package bc
+
+var counter i32
+
+func incCounter() { global counter
+	counter++
+	printf("Blockchain counter: %d\n", counter)
+}
+
+func addCounter(amount i32) { global counter
+	counter = counter + amount
+	printf("Blockchain counter: %d\n", counter)
+}
+
+package main
+
+func main() {
+}

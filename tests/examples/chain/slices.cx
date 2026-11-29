@@ -1,0 +1,30 @@
+package bc
+import "sys/string"
+
+var numbers []i32
+var texts []str
+
+func add(number i32, text str) { global numbers, texts
+	numbers = append(numbers, number)
+	texts = append(texts, text)
+}
+
+func show() { global numbers, texts
+	for c := 0; c < len(numbers); c++ {
+		i32.print(numbers[c])
+	}
+	for d := 0; d < len(texts); d++ {
+		string.PrintLine(texts[d])
+	}
+}
+
+package main
+import "bc"
+
+func main() {
+	bc.add(1, "Once")
+	bc.add(2, "upon")
+	bc.add(3, "a")
+	bc.add(4, "time")
+	bc.show()
+}

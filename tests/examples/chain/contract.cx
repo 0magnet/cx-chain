@@ -1,0 +1,23 @@
+package bc
+import "sys/string"
+
+var addresses []str = []str{
+	"UEUEUE",
+	"ueououeuoeu"}
+
+func addAddress(address str) { global addresses
+	addresses = append(addresses, address)
+}
+
+func showAddresses() { global addresses
+	for c := 0; c < len(addresses); c++ {
+		string.PrintLine(addresses[c])
+	}
+}
+
+package main
+import "bc"
+
+func main() {
+	bc.showAddresses()
+}

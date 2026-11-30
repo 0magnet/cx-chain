@@ -1,0 +1,20 @@
+package bc
+
+var counter i32
+
+// divide faults on 0, so a chain call of divide 0 is refused at run time.
+func divide(n i32) { global counter
+	counter = 100 / n
+	printf("counter %d\n", counter)
+}
+
+// spin never ends, so a chain call of it stops at the step limit.
+func spin() {
+	for true {
+	}
+}
+
+package main
+
+func main() {
+}

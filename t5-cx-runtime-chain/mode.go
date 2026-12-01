@@ -2,8 +2,11 @@ package chain
 
 import (
 	"crypto/sha256"
+	"maps"
 	"math/rand/v2"
+	"slices"
 
+	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 )
@@ -19,8 +22,9 @@ var modeOperationsHostDependent = map[string]bool{
 // modeRefusal returns why prgrm cannot run in chain mode, or nil. A chain
 // program uses no system library, nothing of sys/os such as sys/time, no
 // graphics and no float function that depends on the host. The checks run
-// once on the program, as the loader checks libraries (decision D119).
-func modeRefusal(prgrm *ast.CXProgram) *Refusal {
+// once on the program, as the loader checks libraries (decision D119). From
+// spec version 2 no f32 or f64 is allowed at all (decision D194).
+func modeRefusal(prgrm *ast.CXProgram, spec Spec) *Refusal {
 	for library, used := range prgrm.ProgramLibrariesUsed {
 		if used {
 			return refusalNew(RefusalCodeOperation, "a chain program cannot call the library %s", opcodetable.LibraryNameOf(library))
@@ -46,6 +50,9 @@ func modeRefusal(prgrm *ast.CXProgram) *Refusal {
 			return refusalNew(RefusalCodeOperation, "a chain program cannot call %s, whose result depends on the host", name)
 		}
 	}
+	if spec.SpecVersion >= SpecVersionFloatRefused {
+		return modeFloatRefusal(prgrm)
+	}
 	return nil
 }
 
@@ -61,4 +68,99 @@ func modeLibrariesClear(prgrm *ast.CXProgram) {
 // same numbers and the next step draws others.
 func modeRandomSeed(prgrm *ast.CXProgram, previousHash [sha256.Size]byte) {
 	prgrm.ProgramRandomSource = rand.NewChaCha8(previousHash)
+}
+
+// modeFloatRefusal returns a refusal naming the first f32 or f64 that prgrm
+// declares or uses, or nil. It checks the globals and structs of every
+// package, and the parameters, operands and operators of every function, so
+// a literal, a declaration, a conversion and a float function are all found.
+func modeFloatRefusal(prgrm *ast.CXProgram) *Refusal {
+	pool := &prgrm.CxIrState.StringPool
+	for _, packageIndex := range slices.Sorted(maps.Values(prgrm.Packages)) {
+		pkg, err := prgrm.PackageFromArrayGet(packageIndex)
+		if err != nil {
+			continue
+		}
+		if pkg.Globals != nil {
+			for _, field := range pkg.Globals.Fields {
+				if modeSignatureFloat(prgrm, field) {
+					return modeFloatRefusalNew("the global", pool.StringPoolText(pkg.Name)+"."+pool.StringPoolText(prgrm.CXTypeSignatureFromArrayGet(field).Name))
+				}
+			}
+		}
+		for _, structIndex := range slices.Sorted(maps.Values(pkg.Structs)) {
+			strct := prgrm.StructFromArrayGet(structIndex)
+			for _, field := range strct.Fields {
+				if modeSignatureFloat(prgrm, field) {
+					return modeFloatRefusalNew("the struct", pool.StringPoolText(pkg.Name)+"."+pool.StringPoolText(strct.Name))
+				}
+			}
+		}
+	}
+	for index := 0; index < prgrm.CXProgramFunctionSlotCount(); index++ {
+		fn := prgrm.CXProgramFunctionSlotLive(index)
+		if fn == nil || fn.BuiltIn() {
+			continue
+		}
+		name := recursionFunctionName(prgrm, uint32(index))
+		signatures := append(append([]ast.CXTypeSignatureIndex(nil), fn.InputsGet(prgrm)...), fn.OutputsGet(prgrm)...)
+		for line := range fn.Expressions {
+			expr := &fn.Expressions[line]
+			if expr.Type == ast.CXOperationTypeLine {
+				continue
+			}
+			atomicOperator, err := prgrm.CXAtomicOpGet(expr.Index)
+			if err != nil {
+				continue
+			}
+			signatures = append(append(signatures, atomicOperator.InputsGet(prgrm)...), atomicOperator.OutputsGet(prgrm)...)
+			operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(atomicOperator.Operator)
+			if operator != nil && operator.BuiltIn() {
+				signatures = append(append(signatures, operator.InputsGet(prgrm)...), operator.OutputsGet(prgrm)...)
+			}
+		}
+		for _, signature := range signatures {
+			if modeSignatureFloat(prgrm, signature) {
+				return modeFloatRefusalNew("the function", name)
+			}
+		}
+	}
+	return nil
+}
+
+// modeSignatureFloat says whether the value signature names, or the field
+// it reads, is of a type built on f32 or f64.
+func modeSignatureFloat(prgrm *ast.CXProgram, signature ast.CXTypeSignatureIndex) bool {
+	typeSignature := prgrm.CXTypeSignatureFromArrayGet(signature)
+	if typeSignature.Type == ast.TypeStruct || typeSignature.Type == ast.TypePointerStruct {
+		for _, field := range prgrm.CXTypeSignatureStructFromArrayGet(typeSignature.Meta).Fields {
+			if modeArgumentFloat(prgrm.CXArgGet(field)) {
+				return true
+			}
+		}
+	}
+	if typeSignature.Type == ast.TypeCXArgumentDeprecate {
+		argument := prgrm.CXArgGet(ast.CXArgumentIndex(typeSignature.Meta))
+		for _, field := range argument.Fields {
+			if modeArgumentFloat(prgrm.CXArgGet(field)) {
+				return true
+			}
+		}
+		return modeArgumentFloat(argument)
+	}
+	_, code, _, _ := ast.SignatureGCDeclaration(prgrm, typeSignature)
+	return code == valuetypes.F32 || code == valuetypes.F64
+}
+
+// modeArgumentFloat says whether argument is declared with a type built on
+// f32 or f64.
+func modeArgumentFloat(argument *ast.CXArgument) bool {
+	_, code, _, _ := ast.CXArgumentGCDeclaration(argument)
+	return code == valuetypes.F32 || code == valuetypes.F64
+}
+
+// modeFloatRefusalNew returns the refusal of a float found in what, named
+// name.
+func modeFloatRefusalNew(what string, name string) *Refusal {
+	return refusalNew(RefusalCodeOperation, "a chain program of spec version %d cannot use f32 or f64, %s %s does", SpecVersionFloatRefused, what, name)
 }

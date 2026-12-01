@@ -13,8 +13,10 @@ import (
 
 // Spec pins what makes the state image of a chain the same on every
 // node: the language version and the memory sizes, which are all stored in
-// the image, and the most steps one call may take.
+// the image, the most steps one call may take, and the version of the
+// chain mode rules.
 type Spec struct {
+	SpecVersion         int64
 	SpecLanguageVersion int64
 	SpecHeapInitial     valuetypes.Pointer
 	SpecHeapMax         valuetypes.Pointer
@@ -23,9 +25,17 @@ type Spec struct {
 }
 
 // SpecStepLimitDefault is the step_limit cx chain spec prints, about 245
-// times the longest step of the examples, a genetic.cx call of 40928 steps,
+// times the longest step of the examples, a genetic.cx call of 40799 steps,
 // and under a second of the native old loop, see docs/Chain.md.
 const SpecStepLimitDefault = 10_000_000
+
+// Versions of the chain mode rules a spec names, see docs/Chain.md. A spec
+// without spec_version is version 1, and a new chain is version 2.
+const (
+	SpecVersionFloatHostDependentRefused = 1
+	SpecVersionFloatRefused              = 2
+	SpecVersionCurrent                   = SpecVersionFloatRefused
+)
 
 // chainSpecSection names the section of a chain spec file.
 const chainSpecSection = "chain"
@@ -37,12 +47,14 @@ const (
 	chainSpecKeyHeapMax         = "heap_max"
 	chainSpecKeyStackSize       = "stack_size"
 	chainSpecKeyStepLimit       = "step_limit"
+	chainSpecKeyVersion         = "spec_version"
 )
 
 // SpecRead reads a chain spec in the CX text form, a [chain] section
-// with one key and value per line. Every key must be there once.
+// with one key and value per line. Every key but spec_version must be there
+// once, and a spec without spec_version is version 1.
 func SpecRead(content []byte) (Spec, *Refusal) {
-	var spec Spec
+	spec := Spec{SpecVersion: SpecVersionFloatHostDependentRefused}
 	sections, err := textsections.TextSectionsRead(content)
 	if err != nil {
 		return spec, refusalNew(RefusalCodeSpec, "chain spec: %v", err)
@@ -79,6 +91,8 @@ func SpecRead(content []byte) (Spec, *Refusal) {
 				spec.SpecStackSize = specMemorySize(value)
 			case chainSpecKeyStepLimit:
 				spec.SpecStepLimit = uint64(value)
+			case chainSpecKeyVersion:
+				spec.SpecVersion = value
 			default:
 				return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: unknown key %s", entry.TextSectionEntryLine, fields[0])
 			}
@@ -101,16 +115,21 @@ func specMemorySize(value int64) valuetypes.Pointer {
 	return valuetypes.Pointer(value)
 }
 
-// SpecWrite returns spec in the form SpecRead reads.
+// SpecWrite returns spec in the form SpecRead reads. A spec of version 1
+// has no spec_version line, so its text is the one it was made with.
 func SpecWrite(spec Spec) []byte {
 	section := textsections.TextSection{TextSectionName: chainSpecSection, TextSectionColumns: []string{"key", "value"}}
-	for _, line := range []string{
+	lines := []string{
 		fmt.Sprintf("%s %d", chainSpecKeyLanguageVersion, spec.SpecLanguageVersion),
 		fmt.Sprintf("%s %d", chainSpecKeyHeapInitial, spec.SpecHeapInitial),
 		fmt.Sprintf("%s %d", chainSpecKeyHeapMax, spec.SpecHeapMax),
 		fmt.Sprintf("%s %d", chainSpecKeyStackSize, spec.SpecStackSize),
 		fmt.Sprintf("%s %d", chainSpecKeyStepLimit, spec.SpecStepLimit),
-	} {
+	}
+	if spec.SpecVersion != SpecVersionFloatHostDependentRefused {
+		lines = append(lines, fmt.Sprintf("%s %d", chainSpecKeyVersion, spec.SpecVersion))
+	}
+	for _, line := range lines {
 		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: line})
 	}
 	return textsections.TextSectionsWrite([]string{"CX chain spec, see docs/Chain.md"}, []textsections.TextSection{section})
@@ -120,6 +139,9 @@ func SpecWrite(spec Spec) []byte {
 // language version is the one it runs, and the memory sizes are what the
 // flags of cx would set.
 func SpecCheck(spec Spec) *Refusal {
+	if spec.SpecVersion < SpecVersionFloatHostDependentRefused || spec.SpecVersion > SpecVersionCurrent {
+		return refusalNew(RefusalCodeSpec, "chain spec: spec_version %d, this cx runs 1 to %d", spec.SpecVersion, SpecVersionCurrent)
+	}
 	if spec.SpecLanguageVersion != opcodetable.LanguageVersionCurrent {
 		return refusalNew(RefusalCodeSpec, "chain spec: language version %d, this cx runs %d", spec.SpecLanguageVersion, opcodetable.LanguageVersionCurrent)
 	}

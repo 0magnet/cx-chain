@@ -191,20 +191,25 @@ func TestChainGeneticSeeded(t *testing.T) {
 }
 
 // TestChainModeRefused refuses at genesis a program that calls a library,
-// reads the clock or calls a float function that depends on the host.
+// reads the clock or calls a float function that depends on the host, in
+// specs of version 1 and 2.
 func TestChainModeRefused(t *testing.T) {
 	spec := chainSpecDefault()
+	specVersion1 := spec
+	specVersion1.SpecVersion = chain.SpecVersionFloatHostDependentRefused
 	for _, source := range []string{
 		"package main\nimport \"sys/time\"\nfunc main() {\n\tvar t i64\n\tt = time.UnixNano()\n\ti64.print(t)\n}\n",
 		"package main\nfunc main() {\n\tvar x f64\n\tx = f64.sin(1.0D)\n\tf64.print(x)\n}\n",
 		"package main\nimport \"sys/cipher\"\nfunc main() {\n\tvar pubKey []ui8\n\tvar secKey []ui8\n\tpubKey, secKey = cipher.KeyPairGenerate()\n\ti32.print(len(pubKey) + len(secKey))\n}\n",
 	} {
-		initProgram()
-		chain.SpecMemoryApply(spec)
-		compileRunSources(t, []string{"refused.cx"}, []string{source})
-		_, problem := chain.StepGenesis(astbuild.AST, spec)
-		if problem == nil || problem.RefusalCode != chain.RefusalCodeOperation {
-			t.Errorf("genesis of %q was not refused: %v", source, problem)
+		for _, spec := range []chain.Spec{specVersion1, spec} {
+			initProgram()
+			chain.SpecMemoryApply(spec)
+			compileRunSources(t, []string{"refused.cx"}, []string{source})
+			_, problem := chain.StepGenesis(astbuild.AST, spec)
+			if problem == nil || problem.RefusalCode != chain.RefusalCodeOperation {
+				t.Errorf("genesis of %q with spec version %d was not refused: %v", source, spec.SpecVersion, problem)
+			}
 		}
 	}
 }
@@ -449,5 +454,99 @@ func TestChainLogFormatOld(t *testing.T) {
 	old := "# CX chain log, see docs/Chain.md\n[entries] sequence previous-hash state-hash signature call\n"
 	if _, problem := chain.LogRead([]byte(old)); problem == nil || !strings.Contains(problem.RefusalMessage, "format 1") {
 		t.Fatalf("a log of format 1: %v", problem)
+	}
+}
+
+// TestChainFloatRefused refuses at genesis every use of f32 and f64 in a spec
+// of version 2 (decision D194), and runs the same programs in a spec of
+// version 1, which refused only the float functions that depend on the host.
+func TestChainFloatRefused(t *testing.T) {
+	spec := chainSpecDefault()
+	specVersion1 := spec
+	specVersion1.SpecVersion = chain.SpecVersionFloatHostDependentRefused
+	for _, test := range []struct {
+		source string
+		where  string
+	}{
+		{"package main\nfunc main() {\n\ti32.print(f32.i32(2.5))\n}\n", "main.main"},
+		{"package main\nfunc main() {\n\tvar x f64\n\ti32.print(3)\n}\n", "main.main"},
+		{"package main\nfunc main() {\n\tvar n i32 = 7\n\tvar x f32\n\tx = i32.f32(n)\n\tf32.print(x)\n}\n", "main.main"},
+		{"package main\nfunc main() {\n\tvar x f32\n\tx = f32.sqrt(4.0)\n\tf32.print(x)\n}\n", "main.main"},
+		{"package main\nfunc main() {\n\ti64.print(f64.i64(f64.max(1.0D, 2.0D)))\n}\n", "main.main"},
+		{"package main\nfunc main() {\n\tvar s []f32\n\ts = append(s, 1.0)\n\ti32.print(len(s))\n}\n", "main.main"},
+		{"package bc\nfunc half(n i32) (h f32) {\n\th = i32.f32(n) / 2.0\n}\npackage main\nfunc main() {\n}\n", "bc.half"},
+		{"package bc\nvar rate f64\npackage main\nfunc main() {\n}\n", "the global bc.rate"},
+		{"package bc\ntype Point struct {\n\tx f32\n\ty i32\n}\npackage main\nfunc main() {\n}\n", "the struct bc.Point"},
+		{"package bc\ntype Point struct {\n\tx f32\n}\nvar p Point\nfunc read() (n i32) { global p\n\tn = f32.i32(p.x)\n}\npackage main\nfunc main() {\n}\n", "bc."},
+	} {
+		initProgram()
+		chain.SpecMemoryApply(spec)
+		compileRunSources(t, []string{"float.cx"}, []string{test.source})
+		var problem *chain.Refusal
+		captureStdout(t, func() { _, problem = chain.StepGenesis(astbuild.AST, spec) })
+		if problem == nil || problem.RefusalCode != chain.RefusalCodeOperation || !strings.Contains(problem.RefusalMessage, "f32 or f64") || !strings.Contains(problem.RefusalMessage, test.where) {
+			t.Errorf("genesis of %q: %v, want a float refusal naming %s", test.source, problem, test.where)
+			continue
+		}
+		initProgram()
+		chain.SpecMemoryApply(specVersion1)
+		compileRunSources(t, []string{"float.cx"}, []string{test.source})
+		captureStdout(t, func() { _, problem = chain.StepGenesis(astbuild.AST, specVersion1) })
+		if problem != nil {
+			t.Errorf("genesis of %q with spec version 1: %s", test.source, problem.RefusalMessage)
+		}
+	}
+}
+
+// chainTestSpecVersion1 is a spec, a program with floats, its calls, the log
+// and public key that cx chain publish wrote before spec version 2.
+const chainTestSpecVersion1 = "testdata/chain-spec-version-1"
+
+// TestChainSpecVersion1LogReplay replays the log of a spec of version 1 and
+// must reach every hash and step count it holds. The state holds the language
+// version, so the log is republished after a change of the language version.
+func TestChainSpecVersion1LogReplay(t *testing.T) {
+	specText, err := os.ReadFile(filepath.Join(chainTestSpecVersion1, "spec.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, problem := chain.SpecRead(specText)
+	if spec.SpecVersion != chain.SpecVersionFloatHostDependentRefused || !bytes.Equal(chain.SpecWrite(spec), specText) {
+		t.Fatalf("the spec reads as version %d and writes back as\n%s", spec.SpecVersion, chain.SpecWrite(spec))
+	}
+	if problem != nil {
+		t.Skipf("%s, republish %s with cx chain publish", problem.RefusalMessage, chainTestSpecVersion1)
+	}
+	publicKeyText, err := os.ReadFile(filepath.Join(chainTestSpecVersion1, "public_key.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey, err := cipher.PubKeyFromHex(strings.TrimSpace(string(publicKeyText)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(chainTestSpecVersion1, "genetic-float.cxlog"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, problem := chain.LogRead(content)
+	if problem != nil {
+		t.Fatal(problem.RefusalMessage)
+	}
+	source, err := os.ReadFile(filepath.Join(chainTestSpecVersion1, "genetic-float.cx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	initProgram()
+	chain.SpecMemoryApply(spec)
+	astbuild.TemporaryVariableCounter = 0
+	compileRunSources(t, []string{"genetic-float.cx"}, []string{string(source)})
+	var steps []chain.Step
+	captureStdout(t, func() { steps, problem = chain.LogReplay(astbuild.AST, spec, entries, publicKey) })
+	if problem != nil {
+		t.Fatalf("replay: %s", problem.RefusalMessage)
+	}
+	if len(steps) != len(entries) {
+		t.Fatalf("replayed %d steps of %d entries", len(steps), len(entries))
 	}
 }

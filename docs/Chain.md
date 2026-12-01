@@ -20,6 +20,7 @@ heap_initial 2097152
 heap_max 67108864
 stack_size 1048576
 step_limit 10000000
+spec_version 2
 ```
 
 - `language_version` must be the version this cx runs. A state image holds
@@ -30,6 +31,9 @@ step_limit 10000000
 - `step_limit` is the most steps genesis or one call may take, see Steps.
   It is not in the image, but a node with a lower limit refuses a call the
   publisher ran, so every node of a chain uses the spec of the chain.
+- `spec_version` names the rules of chain mode, see Chain mode. A spec
+  without it is version 1, so the specs and logs made before version 2
+  replay as they did. `cx chain spec` prints version 2.
 
 The pointer size is in the image as well, so a `ptr64` build cannot load the
 state of a default build.
@@ -57,10 +61,15 @@ the same next state on every host, native or js/wasm, 32 or 64 bit.
   `net`, `osproc`, `cipher`, `terminal`, `reflect`, `serialize`, `meta`,
   `cxir` and `compiler`. So is anything of `sys/os` such as `sys/time`, and
   the graphics libraries. A chain program reads nothing of its host.
-- The float functions that Go computes with assembly on some hosts are
-  refused: `pow`, `sin`, `cos`, `asin`, `acos`, `log`, `log2` and `log10`
-  of `f32` and `f64`. Arithmetic, `sqrt`, `abs`, `min` and `max` are exact
-  and allowed.
+- In a spec of version 2 a program that uses `f32` or `f64` is refused
+  before it runs (decision D194). That is a float literal, a variable,
+  parameter, global or struct field of a float type, a slice or array of
+  one, a conversion to or from a float such as `i32.f32`, and every float
+  function. The refusal names the function, global or struct. Use integer
+  arithmetic instead, such as `len(pop) * 3 / 10` for 30 percent.
+- In a spec of version 1 floats are allowed, but the float functions that
+  Go computes with assembly on some hosts are refused: `pow`, `sin`, `cos`,
+  `asin`, `acos`, `log`, `log2` and `log10` of `f32` and `f64`.
 - `i32.rand` and the other rand functions draw from ChaCha8 seeded with the
   hash of the state the step starts from. Genesis starts from the compiled
   program before it runs. The seed is not stored, as the state gives it.
@@ -90,13 +99,13 @@ error `CX_RUNTIME_STEP_LIMIT` (13) and is refused with
 was, and the next call runs on it.
 
 The default of 10000000 is about 245 times the longest step of the
-examples, a `genetic.cx` call of 40928 steps, and takes about 0.8 seconds
+examples, a `genetic.cx` call of 40799 steps, and takes about 0.8 seconds
 on the native old loop and 4 seconds on cx.wasm under Node.
 
 | example | genesis | calls |
 |---|---|---|
 | counter | 0 | 2 2 2 2 |
-| genetic | 1239 | 40860 40928 40901 |
+| genetic | 1239 | 40669 40756 40799 |
 | slices | 71 | 2 2 82 |
 | contract | 22 | 1 1 29 |
 
@@ -121,9 +130,10 @@ compiled program stores. The directory of a file does not change the state,
 but its base name is part of the program, as it is of the program hash.
 
 A call names `package.function`. Its arguments are text, read as the type of
-each parameter: `bool`, the integer types, `f32`, `f64` and `str`. A function
-that takes another type cannot be called. A call that fails, a runtime error,
-a failed assert or the step limit, gives no state.
+each parameter: `bool`, the integer types, `str`, and `f32` and `f64` in a
+spec of version 1. A function that takes another type cannot be called. A
+call that fails, a runtime error, a failed assert or the step limit, gives
+no state.
 
 The examples are in `tests/examples/chain`.
 
@@ -200,8 +210,9 @@ Replay wraps the refusal of a step in `RefusalCodeEntry`.
   fiber chain instead, which orders, signs and charges for them.
 - Size. Every state is the whole image, about 7 to 10 KB for the examples,
   code included. There is no delta and no split of code from data.
-- Floats that do not fit the integer type they are converted to give a
-  result that Go leaves to the host. No example does this.
+- A chain of spec version 1 may convert a float that does not fit the
+  integer type it is converted to, whose result Go leaves to the host. Spec
+  version 2 has no floats.
 - Calls take atomic arguments only, not slices, arrays or structs.
 - Pricing. Steps are counted and capped but cost nothing. Metered fees wait
   until open submission or several publishers need them (D180).

@@ -41,7 +41,7 @@ func StepGenesis(prgrm *ast.CXProgram, spec Spec) (Step, *Refusal) {
 	if problem := SpecCheck(spec); problem != nil {
 		return step, problem
 	}
-	if problem := modeRefusal(prgrm); problem != nil {
+	if problem := modeRefusal(prgrm, spec); problem != nil {
 		return step, problem
 	}
 	if problem := recursionRefusal(prgrm); problem != nil {
@@ -90,7 +90,7 @@ func StepApply(state []byte, spec Spec, call Call) (Step, *Refusal) {
 	if problem := chainMemoryCheck(prgrm, spec); problem != nil {
 		return step, problem
 	}
-	if problem := modeRefusal(prgrm); problem != nil {
+	if problem := modeRefusal(prgrm, spec); problem != nil {
 		return step, problem
 	}
 	if problem := recursionRefusal(prgrm); problem != nil {

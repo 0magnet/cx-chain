@@ -169,6 +169,7 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 // the memory sizes cx runs with by default and the default step limit.
 func chainSpecDefault() chain.Spec {
 	return chain.Spec{
+		SpecVersion:         chain.SpecVersionCurrent,
 		SpecLanguageVersion: opcodetable.LanguageVersionCurrent,
 		SpecHeapInitial:     opcodetable.HeapSizeInit,
 		SpecHeapMax:         opcodetable.MaxHeapSize,

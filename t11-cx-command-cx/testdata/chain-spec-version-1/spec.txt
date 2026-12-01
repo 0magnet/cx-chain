@@ -1,0 +1,7 @@
+# CX chain spec, see docs/Chain.md
+[chain] key value
+language_version 2611300003
+heap_initial 2097152
+heap_max 67108864
+stack_size 1048576
+step_limit 10000000

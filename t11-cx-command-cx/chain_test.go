@@ -201,6 +201,7 @@ func TestChainModeRefused(t *testing.T) {
 		"package main\nimport \"sys/time\"\nfunc main() {\n\tvar t i64\n\tt = time.UnixNano()\n\ti64.print(t)\n}\n",
 		"package main\nfunc main() {\n\tvar x f64\n\tx = f64.sin(1.0D)\n\tf64.print(x)\n}\n",
 		"package main\nimport \"sys/cipher\"\nfunc main() {\n\tvar pubKey []ui8\n\tvar secKey []ui8\n\tpubKey, secKey = cipher.KeyPairGenerate()\n\ti32.print(len(pubKey) + len(secKey))\n}\n",
+		"package main\nimport \"sys/os\"\nfunc main() {\n\tos.TerminalClear()\n\ti32.print(os.TerminalKeyRead())\n}\n",
 	} {
 		for _, spec := range []chain.Spec{specVersion1, spec} {
 			initProgram()

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"net"
 	"os"
@@ -804,4 +805,48 @@ func chainTestPublishReference(t *testing.T, nodes *chainTestNodes, name string,
 		t.Fatalf("cx chain publish ends with %q", lines[len(lines)-1])
 	}
 	return fields[2]
+}
+
+// TestChainSourceBaseNames gives cx chain genesis and the program hash of a
+// node the same source in two directories and under another base name. The
+// directory changes neither, and the base name changes both (#671).
+func TestChainSourceBaseNames(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join(chainTestExamples, "counter.cx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	specPath := filepath.Join(directory, "spec.txt")
+	if err := os.WriteFile(specPath, chain.SpecWrite(chainSpecDefault()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var states [][]byte
+	var hashes [][sha256.Size]byte
+	for _, path := range []string{"a/counter.cx", "b/counter.cx", "a/tally.cx"} {
+		path = filepath.Join(directory, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, source, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		statePath := filepath.Join(directory, fmt.Sprintf("%d.cxstate", len(states)))
+		chainTestCx(t, "chain", "genesis", "--spec", specPath, "-o", statePath, path)
+		state, err := os.ReadFile(statePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash, err := chainProgramHash([]string{path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		states = append(states, state)
+		hashes = append(hashes, hash)
+	}
+	if !bytes.Equal(states[0], states[1]) || hashes[0] != hashes[1] {
+		t.Errorf("the same source in two directories gives different states or program hashes")
+	}
+	if bytes.Equal(states[0], states[2]) || hashes[0] == hashes[2] {
+		t.Errorf("another base name gives the same state or program hash")
+	}
 }

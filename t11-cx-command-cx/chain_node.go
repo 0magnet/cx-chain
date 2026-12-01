@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -204,17 +205,11 @@ func chainNodeRun(options chainOptions) int {
 			return chainFail("--block-interval wants a number of seconds above 0")
 		}
 	}
-	var names []string
-	var sources [][]byte
-	for _, name := range options.chainOptionsRest {
-		source, err := os.ReadFile(name) //nolint:gosec // the operator names the sources
-		if err != nil {
-			return chainFail(err.Error())
-		}
-		names = append(names, filepath.Base(name))
-		sources = append(sources, source)
+	programHash, err := chainProgramHash(options.chainOptionsRest)
+	if err != nil {
+		return chainFail(err.Error())
 	}
-	if code := chainNodeCompile(options.chainOptionsRest); code != valuetypes.CXSuccess {
+	if code := chainCompile(options.chainOptionsRest); code != valuetypes.CXSuccess {
 		return code
 	}
 	genesis, chainProblem := chain.StepGenesis(astbuild.AST, spec)
@@ -224,7 +219,7 @@ func chainNodeRun(options chainOptions) int {
 	ledger, err := fiberchain.LedgerNew(fiberchain.LedgerConfig{
 		LedgerConfigSpec:         spec,
 		LedgerConfigSpecText:     specText,
-		LedgerConfigProgramHash:  fiberchain.ProgramHash(names, sources),
+		LedgerConfigProgramHash:  programHash,
 		LedgerConfigGenesis:      genesis,
 		LedgerConfigBurnFactor:   params.UserVerifyTxn.BurnFactor,
 		LedgerConfigBlockSizeMax: params.UserVerifyTxn.MaxTransactionSize,
@@ -239,27 +234,20 @@ func chainNodeRun(options chainOptions) int {
 	return valuetypes.CXSuccess
 }
 
-// chainNodeCompile compiles sources as chainCompile does, but names each file
-// by its base name, which the compiled program stores. Nodes given other
-// paths to the same files then compile the same program.
-func chainNodeCompile(sources []string) int {
-	if len(sources) == 0 {
-		return chainFail("the source files of the program are missing")
+// chainProgramHash reads the source files at paths and returns their program
+// hash, which names each file by its base name as chainCompile does.
+func chainProgramHash(paths []string) ([sha256.Size]byte, error) {
+	var names []string
+	var sources [][]byte
+	for _, path := range paths {
+		source, err := os.ReadFile(path) //nolint:gosec // the operator names the sources
+		if err != nil {
+			return [sha256.Size]byte{}, err
+		}
+		names = append(names, filepath.Base(path))
+		sources = append(sources, source)
 	}
-	compileOptions, cxArgs, sourceCode, fileNames, start := runStart(sources)
-	if !start {
-		return valuetypes.CXCompilationError
-	}
-	if len(cxArgs) > 0 {
-		return chainFail("a chain program takes no program arguments")
-	}
-	for index := range fileNames {
-		fileNames[index] = filepath.Base(fileNames[index])
-	}
-	if !parseProgram(compileOptions, fileNames, sourceCode) {
-		return valuetypes.CXCompilationError
-	}
-	return valuetypes.CXSuccess
+	return fiberchain.ProgramHash(names, sources), nil
 }
 
 // chainNodeServe opens the database of the node, checks the blocks it

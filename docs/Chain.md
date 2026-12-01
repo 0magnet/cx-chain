@@ -116,6 +116,10 @@ writes the next state, over `--state` unless `-o` names another file. Both
 print the state hash on the last line of stdout, after what the program
 prints.
 
+Every chain command compiles each source file under its base name, which the
+compiled program stores. The directory of a file does not change the state,
+but its base name is part of the program, as it is of the program hash.
+
 A call names `package.function`. Its arguments are text, read as the type of
 each parameter: `bool`, the integer types, `f32`, `f64` and `str`. A function
 that takes another type cannot be called. A call that fails, a runtime error,

@@ -2,12 +2,14 @@ package cx
 
 import (
 	"encoding/hex"
+	"flag"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/skycoin/skycoin/src/cipher"
+	"github.com/spf13/cobra"
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
@@ -48,14 +50,14 @@ type chainOptions struct {
 
 // chainRun runs cx chain with args, the arguments after "chain", and
 // returns the exit code.
-func chainRun(args []string) int {
+func chainRun(command *cobra.Command, args []string) int {
 	if len(args) == 0 {
-		chainUsagePrint()
+		commandHelpOf(command)
 		return valuetypes.CXCompilationError
 	}
 	options, problem := chainOptionsParse(args[1:])
 	if options.chainOptionsHelp {
-		chainUsagePrint()
+		commandHelpOf(command)
 		return valuetypes.CXSuccess
 	}
 	if problem != "" {
@@ -80,7 +82,7 @@ func chainRun(args []string) int {
 	case "fiber", "node", "call", "split", "state":
 		return chainFail("cx chain " + args[0] + " moved to cx-fiber " + args[0] + " of github.com/skycoin/skycoin-cx-fiber")
 	case "help", "-h", "--help":
-		chainUsagePrint()
+		commandHelpOf(command)
 		return valuetypes.CXSuccess
 	}
 	return chainFail(fmt.Sprintf("unknown command %q, want genesis, apply, key, publish, replay or spec", args[0]))
@@ -371,16 +373,20 @@ func chainFail(message string) int {
 	return valuetypes.CXCompilationError
 }
 
-func chainUsagePrint() {
-	fmt.Print(`Usage:
+// commandChain returns cx chain, which parses its own arguments in
+// chainOptionsParse. Its flags are only for the help.
+func commandChain() *cobra.Command {
+	command := &cobra.Command{
+		Use:   chainCommand + " spec|genesis|apply|key|publish|replay [flags] [source-files]",
+		Short: "Run a CX program as the state of a chain",
+		Long: `Runs a CX program as the state of a chain, see docs/Chain.md.
+
   cx chain spec
   cx chain genesis --spec file [-o state] source-files
   cx chain apply --spec file --state file [-o state] --call package.function [arguments]
   cx chain key
   cx chain publish --spec file --calls file --secret-key file [-o log] source-files
   cx chain replay --spec file --log file --public-key hex source-files
-
-Runs a CX program as the state of a chain, see docs/Chain.md.
 
 spec      Prints a chain spec with this language version, the default
           memory sizes and the default step limit of a call.
@@ -404,6 +410,21 @@ The fiber, node, call, split and state commands of a chain on a Skycoin
 fiber chain are in cx-fiber, github.com/skycoin/skycoin-cx-fiber.
 
 The state hash is the sha256 of the state file, the canonical image of the
-program and its memory.
-`)
+program and its memory.`,
+		DisableFlagParsing:    true,
+		DisableFlagsInUseLine: true,
+		Run:                   commandExitRun(chainRun),
+	}
+	helpFlags := flag.NewFlagSet(command.Name(), flag.ContinueOnError)
+	helpFlags.String("spec", "", "The chain spec `file`, as cx chain spec prints it")
+	helpFlags.String("state", "", "The state `file` apply loads")
+	helpFlags.String("output", "", "The state or log `file` to write")
+	helpFlags.String("call", "", "The `package.function` apply calls. Every argument after it is an argument of the call.")
+	helpFlags.String("calls", "", "The `file` of calls publish runs, one per line")
+	helpFlags.String("log", "", "The log `file` replay checks")
+	helpFlags.String("public-key", "", "The publisher key, as `hex`, that signed every entry replay checks")
+	helpFlags.String("secret-key", "", "The `file` that holds the secret key publish signs with")
+	helpFlags.Bool("help", false, "Print this help")
+	command.Flags().AddFlagSet(commandFlagsFromGo(helpFlags, map[string]string{"output": "o", "help": "h"}))
+	return command
 }

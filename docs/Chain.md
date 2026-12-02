@@ -207,7 +207,7 @@ Replay wraps the refusal of a step in `RefusalCodeEntry`.
   order of calls. Nodes check the publisher but do not agree on order among
   themselves.
 - Transport. The log moves as a file. Sending it over Skywire comes later.
-  [ChainOnSkycoin.md](ChainOnSkycoin.md) runs the same calls on a Skycoin
+  [skycoin-cx-fiber](https://github.com/skycoin/skycoin-cx-fiber) runs the same calls on a Skycoin
   fiber chain instead, which orders, signs and charges for them.
 - Size. Every state is the whole image, about 7 to 10 KB for the examples,
   code included. There is no delta and no split of code from data.

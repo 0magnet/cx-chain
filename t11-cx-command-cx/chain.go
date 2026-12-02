@@ -34,25 +34,16 @@ const chainExitRefused = 64
 // arguments that are not its flags: the sources of genesis, or the call
 // arguments of apply after --call.
 type chainOptions struct {
-	chainOptionsSpec          string
-	chainOptionsState         string
-	chainOptionsOutput        string
-	chainOptionsCall          string
-	chainOptionsCalls         string
-	chainOptionsLog           string
-	chainOptionsPublicKey     string
-	chainOptionsSecretKey     string
-	chainOptionsFiber         string
-	chainOptionsDirectory     string
-	chainOptionsPort          string
-	chainOptionsHTTP          string
-	chainOptionsPeer          string
-	chainOptionsNode          string
-	chainOptionsBlockInterval string
-	chainOptionsCount         string
-	chainOptionsWait          bool
-	chainOptionsHelp          bool
-	chainOptionsRest          []string
+	chainOptionsSpec      string
+	chainOptionsState     string
+	chainOptionsOutput    string
+	chainOptionsCall      string
+	chainOptionsCalls     string
+	chainOptionsLog       string
+	chainOptionsPublicKey string
+	chainOptionsSecretKey string
+	chainOptionsHelp      bool
+	chainOptionsRest      []string
 }
 
 // chainRun runs cx chain with args, the arguments after "chain", and
@@ -87,12 +78,12 @@ func chainRun(args []string) int {
 		}
 		return valuetypes.CXSuccess
 	case "fiber", "node", "call", "split", "state":
-		return chainNodeCommandRun(args[0], options)
+		return chainFail("cx chain " + args[0] + " moved to cx-fiber " + args[0] + " of github.com/skycoin/skycoin-cx-fiber")
 	case "help", "-h", "--help":
 		chainUsagePrint()
 		return valuetypes.CXSuccess
 	}
-	return chainFail(fmt.Sprintf("unknown command %q, want genesis, apply, key, publish, replay, spec, fiber, node, call, split or state", args[0]))
+	return chainFail(fmt.Sprintf("unknown command %q, want genesis, apply, key, publish, replay or spec", args[0]))
 }
 
 // chainOptionsParse reads the flags of cx chain from args. Every argument
@@ -110,25 +101,6 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 		case "h", "help":
 			options.chainOptionsHelp = true
 			continue
-		case "wait":
-			options.chainOptionsWait = true
-			continue
-		case "fiber":
-			target = &options.chainOptionsFiber
-		case "data-dir":
-			target = &options.chainOptionsDirectory
-		case "port":
-			target = &options.chainOptionsPort
-		case "http":
-			target = &options.chainOptionsHTTP
-		case "peer":
-			target = &options.chainOptionsPeer
-		case "node":
-			target = &options.chainOptionsNode
-		case "block-interval":
-			target = &options.chainOptionsBlockInterval
-		case "count":
-			target = &options.chainOptionsCount
 		case "spec":
 			target = &options.chainOptionsSpec
 		case "state":
@@ -400,12 +372,6 @@ func chainUsagePrint() {
   cx chain key
   cx chain publish --spec file --calls file --secret-key file [-o log] source-files
   cx chain replay --spec file --log file --public-key hex source-files
-  cx chain fiber --secret-key file [-o fiber]
-  cx chain node --spec file --fiber file --data-dir dir --port port --http port
-        [--secret-key file] [--peer host:port] [--block-interval seconds] source-files
-  cx chain call --node url --secret-key file [--wait] --call package.function [arguments]
-  cx chain split --node url --secret-key file --count n [--wait]
-  cx chain state --node url
 
 Runs a CX program as the state of a chain, see docs/Chain.md.
 
@@ -426,16 +392,9 @@ replay    Runs the program and the calls of the log from scratch and
           both state hashes and the step count. Prints the sequence, step
           count and hash of each step, and exits with 64 at the first
           entry it refuses.
-fiber     Writes the parameters of a new Skycoin fiber chain with the key of
-          --secret-key as publisher, fiber.txt without -o.
-node      Runs a node of the fiber chain that checks every block by running
-          its calls, see docs/ChainOnSkycoin.md. With --secret-key it
-          publishes the blocks. --http serves its CX state on 127.0.0.1.
-call      Sends a call as a transaction signed with --secret-key, which
-          burns its coin hours. --wait prints its steps, refusal code and
-          the state hash after its block.
-split     Splits the largest output of --secret-key into --count outputs.
-state     Prints the CX state of a node.
+
+The fiber, node, call, split and state commands of a chain on a Skycoin
+fiber chain are in cx-fiber, github.com/skycoin/skycoin-cx-fiber.
 
 The state hash is the sha256 of the state file, the canonical image of the
 program and its memory.

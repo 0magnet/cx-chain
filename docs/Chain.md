@@ -76,6 +76,11 @@ the same next state on every host, native or js/wasm, 32 or 64 bit.
   program before it runs. The seed is not stored, as the state gives it.
 - No library is enabled in the state, whatever the flags of cx, so the
   image does not depend on them.
+- A compile-time `#if` may not read `cx.OS`, `cx.ARCH` or `cx.Executor`,
+  even in a branch not taken, since they depend on the host. `cx chain`
+  compiles with `cx.ChainMode` true and `cx.LibraryEnabled` false for every
+  library, so the branch kept depends only on the source and the language
+  version. See the Compile-time if section of the language guide.
 - Only the old loop runs a chain, as vm has no heap.
 - A program with a cycle of calls is refused at genesis and at every apply,
   with `RefusalCodeRecursion` and a message naming the cycle, such as

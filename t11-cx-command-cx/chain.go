@@ -268,6 +268,7 @@ func chainCompile(sources []string) int {
 	if len(cxArgs) > 0 {
 		return chainFail("a chain program takes no program arguments")
 	}
+	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetChain = true
 	for index := range fileNames {
 		fileNames[index] = filepath.Base(fileNames[index])
 	}

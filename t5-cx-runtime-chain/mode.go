@@ -84,6 +84,10 @@ func modeFloatRefusal(prgrm *ast.CXProgram) *Refusal {
 		if pkg.Globals != nil {
 			for _, field := range pkg.Globals.Fields {
 				if modeSignatureFloat(prgrm, field) {
+					name := prgrm.CXTypeSignatureFromArrayGet(field).Name
+					if prgrm.CXProgramGlobalConstant(packageIndex, name) {
+						return modeFloatRefusalNew("the const", pool.StringPoolText(pkg.Name)+"."+pool.StringPoolText(name))
+					}
 					return modeFloatRefusalNew("the global", pool.StringPoolText(pkg.Name)+"."+pool.StringPoolText(prgrm.CXTypeSignatureFromArrayGet(field).Name))
 				}
 			}

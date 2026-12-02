@@ -477,6 +477,8 @@ func TestChainFloatRefused(t *testing.T) {
 		{"package main\nfunc main() {\n\tvar s []f32\n\ts = append(s, 1.0)\n\ti32.print(len(s))\n}\n", "main.main"},
 		{"package bc\nfunc half(n i32) (h f32) {\n\th = i32.f32(n) / 2.0\n}\npackage main\nfunc main() {\n}\n", "bc.half"},
 		{"package bc\nvar rate f64\npackage main\nfunc main() {\n}\n", "the global bc.rate"},
+		{"package bc\nconst Rate f64 = 2\npackage main\nfunc main() {\n}\n", "the const bc.Rate"},
+		{"package bc\nconst (\n\tHalf = 0.5\n\tQuarter\n)\npackage main\nfunc main() {\n}\n", "the const bc.Half"},
 		{"package bc\ntype Point struct {\n\tx f32\n\ty i32\n}\npackage main\nfunc main() {\n}\n", "the struct bc.Point"},
 		{"package bc\ntype Point struct {\n\tx f32\n}\nvar p Point\nfunc read() (n i32) { global p\n\tn = f32.i32(p.x)\n}\npackage main\nfunc main() {\n}\n", "bc."},
 	} {
@@ -549,5 +551,70 @@ func TestChainSpecVersion1LogReplay(t *testing.T) {
 	}
 	if len(steps) != len(entries) {
 		t.Fatalf("replayed %d steps of %d entries", len(steps), len(entries))
+	}
+}
+
+// chainTestConstants is a chain program whose state uses integer and string
+// consts (skycoin-cx#683).
+const chainTestConstants = `package bc
+
+const (
+	StateIdle i32 = iota
+	StateBusy
+	StateDone
+)
+
+const Step ui64 = 1 << 3
+const Label = "state"
+
+var state i32
+var total ui64
+
+func advance() {
+	global state, total
+	state = state + 1
+	if state > StateDone {
+		state = StateIdle
+	}
+	total = total + Step
+	printf("%s %d %d\n", Label, state, total)
+}
+
+package main
+
+func main() {
+}
+`
+
+// TestChainConstants runs a program with consts through genesis and two
+// calls, twice, and gets the same hashes, as consts are no floats.
+func TestChainConstants(t *testing.T) {
+	spec := chainSpecDefault()
+	var first [3][32]byte
+	for run := 0; run < 2; run++ {
+		initProgram()
+		chain.SpecMemoryApply(spec)
+		astbuild.TemporaryVariableCounter = 0
+		compileRunSources(t, []string{"constants.cx"}, []string{chainTestConstants})
+		var step chain.Step
+		var problem *chain.Refusal
+		captureStdout(t, func() { step, problem = chain.StepGenesis(astbuild.AST, spec) })
+		if problem != nil {
+			t.Fatalf("genesis: %s", problem.RefusalMessage)
+		}
+		hashes := [3][32]byte{step.StepHash}
+		for count, want := range []string{"state 1 8\n", "state 2 16\n"} {
+			var printed string
+			step, printed = chainTestApply(t, spec, step.StepState, "bc.advance")
+			if printed != want {
+				t.Fatalf("call %d printed %q, want %q", count+1, printed, want)
+			}
+			hashes[count+1] = step.StepHash
+		}
+		if run == 0 {
+			first = hashes
+		} else if hashes != first {
+			t.Fatalf("hashes %x, then %x", first, hashes)
+		}
 	}
 }

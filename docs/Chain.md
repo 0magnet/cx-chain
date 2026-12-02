@@ -63,10 +63,11 @@ the same next state on every host, native or js/wasm, 32 or 64 bit.
   the graphics libraries. A chain program reads nothing of its host.
 - In a spec of version 2 a program that uses `f32` or `f64` is refused
   before it runs (decision D194). That is a float literal, a variable,
-  parameter, global or struct field of a float type, a slice or array of
-  one, a conversion to or from a float such as `i32.f32`, and every float
-  function. The refusal names the function, global or struct. Use integer
-  arithmetic instead, such as `len(pop) * 3 / 10` for 30 percent.
+  parameter, global, const or struct field of a float type, a slice or
+  array of one, a conversion to or from a float such as `i32.f32`, and every
+  float function. The refusal names the function, global, const or
+  struct. Use integer arithmetic instead, such as `len(pop) * 3 / 10` for
+  30 percent.
 - In a spec of version 1 floats are allowed, but the float functions that
   Go computes with assembly on some hosts are refused: `pow`, `sin`, `cos`,
   `asin`, `acos`, `log`, `log2` and `log10` of `f32` and `f64`.

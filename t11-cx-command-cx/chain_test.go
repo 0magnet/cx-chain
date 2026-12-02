@@ -1,4 +1,4 @@
-package main
+package cx
 
 import (
 	"bytes"
@@ -586,7 +586,7 @@ func advance() {
 	printf("%s %d %d\n", Label, state, total)
 }
 
-package main
+package cx
 
 func main() {
 }

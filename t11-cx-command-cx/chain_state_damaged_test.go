@@ -1,4 +1,4 @@
-package main
+package cx
 
 import (
 	"math/rand/v2"

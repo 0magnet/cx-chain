@@ -51,7 +51,7 @@ func recursionCallee(prgrm *ast.CXProgram, expr *ast.CXExpression) int {
 	if err != nil {
 		return -1
 	}
-	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(atomicOperator.Operator)
+	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(atomicOperator.Callee)
 	if operator == nil || operator.BuiltIn() {
 		return -1
 	}

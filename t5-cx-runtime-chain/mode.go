@@ -32,10 +32,10 @@ func modeRefusal(prgrm *ast.CXProgram, spec Spec) *Refusal {
 	}
 	for index := 0; index < prgrm.CXProgramFunctionSlotCount(); index++ {
 		fn := prgrm.CXProgramFunctionSlotLive(index)
-		if fn == nil || fn.AtomicOPCode == 0 {
+		if fn == nil || fn.Opcode == 0 {
 			continue
 		}
-		code := fn.AtomicOPCode
+		code := fn.Opcode
 		row, found := opcodetable.OpcodeLifecycleLiveByNumber(code)
 		name := row.Name
 		if !found {
@@ -118,7 +118,7 @@ func modeFloatRefusal(prgrm *ast.CXProgram) *Refusal {
 				continue
 			}
 			signatures = append(append(signatures, atomicOperator.InputsGet(prgrm)...), atomicOperator.OutputsGet(prgrm)...)
-			operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(atomicOperator.Operator)
+			operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(atomicOperator.Callee)
 			if operator != nil && operator.BuiltIn() {
 				signatures = append(append(signatures, operator.InputsGet(prgrm)...), operator.OutputsGet(prgrm)...)
 			}

@@ -202,6 +202,7 @@ func TestChainModeRefused(t *testing.T) {
 		"package main\nfunc main() {\n\tvar x f64\n\tx = f64.sin(1.0D)\n\tf64.print(x)\n}\n",
 		"package main\nimport \"sys/cipher\"\nfunc main() {\n\tvar pubKey []ui8\n\tvar secKey []ui8\n\tpubKey, secKey = cipher.KeyPairGenerate()\n\ti32.print(len(pubKey) + len(secKey))\n}\n",
 		"package main\nimport \"sys/os\"\nfunc main() {\n\tos.TerminalClear()\n\ti32.print(os.TerminalKeyRead())\n}\n",
+		"package main\nimport \"sys/cxshell\"\nfunc main() {\n\tvar code i32\n\tvar out str\n\tvar errText str\n\tcode, out, errText = cxshell.Run(\"echo hi\")\n\ti32.print(code + len(out) + len(errText))\n}\n",
 	} {
 		for _, spec := range []chain.Spec{specVersion1, spec} {
 			initProgram()

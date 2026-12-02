@@ -179,6 +179,13 @@ such a chain again. Entry 0 is genesis and has no call. Its previous hash is the
 the compiled program before it runs, which seeds the rand functions of
 genesis.
 
+The signature is the only part of a log that differs between two publishes of
+the same calls. Skycoin signs with a random nonce from crypto/rand
+(newSigningNonce in src/cipher/secp256k1-go/secp256k1.go), not the RFC 6979
+nonce of the hash and key. The signed hash and the state hashes hold no
+signature, so the state hashes and step counts of every entry are the same on
+each publish.
+
 `make test-wasm` runs `check-chain-wasm.sh`: the native cx publishes the four
 examples, cx.wasm under Node replays them and must print the same, and a log
 with one call changed is refused. `TestChainTwoNodes` and

@@ -15,9 +15,13 @@ examples=tests/examples/chain
 "$cx" chain key >"$dir/key"
 awk '/^secret_key/ { print $2 }' "$dir/key" >"$dir/secret"
 key=$(awk '/^public_key/ { print $2 }' "$dir/key")
-for program in counter genetic slices contract; do
-	"$cx" chain publish --spec "$dir/spec" --calls "$examples/$program.calls" --secret-key "$dir/secret" -o "$dir/$program.log" "$examples/$program.cx" >"$dir/$program.native"
-	$wasm chain replay --spec "$dir/spec" --log "$dir/$program.log" --public-key "$key" "$examples/$program.cx" >"$dir/$program.wasm"
+for program in counter genetic slices contract bank; do
+	source="$examples/$program.cx"
+	if [ -d "$examples/$program" ]; then
+		source="$examples/$program"
+	fi
+	"$cx" chain publish --spec "$dir/spec" --calls "$examples/$program.calls" --secret-key "$dir/secret" -o "$dir/$program.log" "$source" >"$dir/$program.native"
+	$wasm chain replay --spec "$dir/spec" --log "$dir/$program.log" --public-key "$key" "$source" >"$dir/$program.wasm"
 	diff "$dir/$program.native" "$dir/$program.wasm"
 	echo "$program: native and cx.wasm agree, last step and state $(tail -n 1 "$dir/$program.wasm")"
 done
@@ -27,6 +31,12 @@ if $wasm chain replay --spec "$dir/spec" --log "$dir/tampered.log" --public-key 
 	exit 1
 fi
 echo "tampered counter log: $(cat "$dir/tampered.err")"
+sed 's/ ledger.credit "carol" "5"$/ ledger.credit "carol" "6"/' "$dir/bank.log" >"$dir/bank-tampered.log"
+if $wasm chain replay --spec "$dir/spec" --log "$dir/bank-tampered.log" --public-key "$key" "$examples/bank" >/dev/null 2>"$dir/bank-tampered.err"; then
+	echo "cx.wasm replayed a tampered bank log"
+	exit 1
+fi
+echo "tampered bank log: $(cat "$dir/bank-tampered.err")"
 awk '$1 == 2 && NF >= 5 { $4 = $4 + 1 } { print }' "$dir/counter.log" >"$dir/steps.log"
 if $wasm chain replay --spec "$dir/spec" --log "$dir/steps.log" --public-key "$key" "$examples/counter.cx" >/dev/null 2>"$dir/steps.err"; then
 	echo "cx.wasm replayed a counter log with a changed step count"

@@ -1,0 +1,47 @@
+package ledger
+import "sys/string"
+
+var accounts []str
+var balances []i64
+var moves i64
+
+func accountIndex(account str) (found i32) { global accounts
+	found = -1
+	for i := 0; i < len(accounts); i++ {
+		if string.EqualityByByteValue(accounts[i], account) {
+			found = i
+		}
+	}
+}
+
+func open(account str) { global accounts, balances
+	if accountIndex(account) < 0 {
+		accounts = append(accounts, account)
+		balances = append(balances, 0L)
+	}
+}
+
+func credit(account str, amount i64) { global balances
+	open(account)
+	at := accountIndex(account)
+	balances[at] = balances[at] + amount
+}
+
+func move(from str, to str, amount i64) (moved bool) { global balances, moves
+	source := accountIndex(from)
+	moved = source >= 0 && balances[source] >= amount
+	if moved {
+		open(to)
+		target := accountIndex(to)
+		balances[source] = balances[source] - amount
+		balances[target] = balances[target] + amount
+		moves++
+	}
+}
+
+func show() { global accounts, balances, moves
+	for i := 0; i < len(accounts); i++ {
+		printf("%s %d\n", accounts[i], balances[i])
+	}
+	printf("moves %d\n", moves)
+}

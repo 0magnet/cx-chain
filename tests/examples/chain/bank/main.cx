@@ -1,0 +1,15 @@
+package main
+import "ledger"
+import "token"
+
+var calls i32
+
+func main() {
+	token.mint("alice", 100L)
+}
+
+func status() { global calls, token.supply, token.mints
+	calls++
+	printf("status %d, supply %d, mints %d\n", calls, token.supply, token.mints)
+	ledger.show()
+}

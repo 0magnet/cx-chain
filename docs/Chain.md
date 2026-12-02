@@ -38,6 +38,18 @@ spec_version 2
 The pointer size is in the image as well, so a `ptr64` build cannot load the
 state of a default build.
 
+A spec may also have a `[calls]` section that lists the functions a call
+may name, one per line, as `package.function` or as `package.*` for every
+function of a package. A call to a function it does not list is refused
+with `RefusalCodeCallNotListed`. A spec without the section lets a call
+name any function in the state, as before, and writes the same text.
+
+```
+[calls] function
+token.*
+main.status
+```
+
 ## State
 
 The state is the serialized program with its memory, as `serialize(#{})`
@@ -45,6 +57,18 @@ writes it, in a canonical form. After every step the stack is cleared and
 the call stack emptied, as no frame is live between two calls. Globals, the
 data segment and the heap stay, so slices and strs survive. The state hash is
 the sha256 of the state file.
+
+The image holds every package of the program, each with its globals,
+functions and structs. A chain program can be split into packages, each in
+a directory of its own, as `tests/examples/chain/bank` is: `main.cx`,
+`ledger/ledger.cx` and `token/token.cx`. The packages sit in the image in
+the order their first file is compiled, and the globals of a package in the
+order they are declared, file by file. A chain compiles its files in a
+fixed order, see Commands, so for one package per directory the packages
+are in the order of their directory paths. A chain of one file gives the
+same image and hashes as before packages could sit in directories, and so
+does a chain of the files of one directory given in the order of their
+names. Before, files given in another order gave another state.
 
 A damaged state is refused, never run. `ast.Deserialize` checks the sections
 and then every reference from one table of the program to another, such as
@@ -99,7 +123,7 @@ js/wasm, and in every build, as the count does not depend on the
 `cxopcount` tag. Outside a chain the limit is 0 and nothing is counted.
 
 Genesis counts `*init` and `main`. A call counts its function and every
-function it calls. A run that reaches `step_limit` stops with the runtime
+function it calls, in any package. A run that reaches `step_limit` stops with the runtime
 error `CX_RUNTIME_STEP_LIMIT` (13) and is refused with
 `RefusalCodeStepLimit`. The call gives no state, so the state stays as it
 was, and the next call runs on it.
@@ -114,6 +138,7 @@ on the native old loop and 4 seconds on cx.wasm under Node.
 | genetic | 1239 | 40669 40756 40799 |
 | slices | 71 | 2 2 82 |
 | contract | 22 | 1 1 29 |
+| bank | 36 | 49 87 32 59 254 33 33 |
 
 Steps are not priced. The fee of a call will be the coin hours Skycoin
 burns for each transaction once calls ride a fiber chain (D180).
@@ -131,17 +156,25 @@ writes the next state, over `--state` unless `-o` names another file. Both
 print the state hash on the last line of stdout, after what the program
 prints.
 
-Every chain command compiles each source file under its base name, which the
-compiled program stores. The directory of a file does not change the state,
-but its base name is part of the program, as it is of the program hash.
+A chain command takes source files and directories, and a directory gives
+every `.cx` file below it. Each file is compiled under its path below the
+deepest directory that holds all of them, with `/` between directories,
+such as `ledger/ledger.cx`, and the files are compiled in the order of that
+name. The compiled program stores the names, so the same tree at another
+path, or its files given in another order, gives the same program hash and
+states. The files of one directory keep their base names. A chain program
+imports only packages whose files it gives, and an import that would be
+read from `CXPATH` of the host is a compile error.
 
-A call names `package.function`. Its arguments are text, read as the type of
+A call names `package.function`, and a function of `main` may be named
+alone, so `status` is `main.status`. Its arguments are text, read as the type of
 each parameter: `bool`, the integer types, `str`, and `f32` and `f64` in a
 spec of version 1. A function that takes another type cannot be called. A
 call that fails, a runtime error, a failed assert or the step limit, gives
 no state.
 
-The examples are in `tests/examples/chain`.
+The examples are in `tests/examples/chain`. `bank` is a directory of
+three packages, whose calls in `bank.calls` go to each of them.
 
 ## Two nodes
 
@@ -208,6 +241,7 @@ with one call changed is refused. `TestChainTwoNodes` and
 | 2006 | `RefusalCodeEntry` | a log entry that does not verify or replay |
 | 2007 | `RefusalCodeStepLimit` | a run that reaches `step_limit` |
 | 2008 | `RefusalCodeRecursion` | a program with a cycle of calls |
+| 2009 | `RefusalCodeCallNotListed` | a call to a function the `[calls]` section of the spec does not list |
 
 Replay wraps the refusal of a step in `RefusalCodeEntry`.
 

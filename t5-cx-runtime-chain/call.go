@@ -1,6 +1,7 @@
 package chain
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,7 +13,8 @@ import (
 )
 
 // Call is one call of a chain: a function already in the state, named
-// package.function, and its arguments as text.
+// package.function or function alone for one of main, and its arguments
+// as text.
 type Call struct {
 	CallFunction  string
 	CallArguments []string
@@ -59,15 +61,46 @@ func CallParse(text string) (Call, *Refusal) {
 	return call, nil
 }
 
-// chainCallFunction returns the function of prgrm that call names.
-func chainCallFunction(prgrm *ast.CXProgram, call Call) (*ast.CXFunction, *Refusal) {
-	dot := strings.LastIndexByte(call.CallFunction, '.')
-	if dot <= 0 || dot == len(call.CallFunction)-1 {
-		return nil, refusalNew(RefusalCodeCall, "call %s: want package.function", call.CallFunction)
+// callPackageDefault is the package of a call that names a function
+// without one.
+const callPackageDefault = "main"
+
+// callFunctionSplit returns the package and the function text names, as
+// package.function or as function alone for a function of main.
+func callFunctionSplit(text string) (string, string, *Refusal) {
+	dot := strings.LastIndexByte(text, '.')
+	if dot < 0 {
+		text = callPackageDefault + "." + text
+		dot = len(callPackageDefault)
+	}
+	if dot == 0 || dot == len(text)-1 {
+		return "", "", refusalNew(RefusalCodeCall, "call %s: want package.function", text)
+	}
+	return text[:dot], text[dot+1:], nil
+}
+
+// callListed says whether a call under spec may name function of the
+// package packageName.
+func callListed(spec Spec, packageName string, function string) bool {
+	if spec.SpecCalls == nil {
+		return true
+	}
+	return slices.Contains(spec.SpecCalls, packageName+"."+function) || slices.Contains(spec.SpecCalls, packageName+".*")
+}
+
+// chainCallFunction returns the function of prgrm that call names, when
+// spec lists it.
+func chainCallFunction(prgrm *ast.CXProgram, spec Spec, call Call) (*ast.CXFunction, *Refusal) {
+	packageText, functionText, problem := callFunctionSplit(call.CallFunction)
+	if problem != nil {
+		return nil, problem
+	}
+	if !callListed(spec, packageText, functionText) {
+		return nil, refusalNew(RefusalCodeCallNotListed, "call %s: the chain spec does not list %s.%s", call.CallFunction, packageText, functionText)
 	}
 	pool := &prgrm.CxIrState.StringPool
-	packageName, packageFound := pool.StringPoolFind([]byte(call.CallFunction[:dot]))
-	functionName, functionFound := pool.StringPoolFind([]byte(call.CallFunction[dot+1:]))
+	packageName, packageFound := pool.StringPoolFind([]byte(packageText))
+	functionName, functionFound := pool.StringPoolFind([]byte(functionText))
 	if !packageFound || !functionFound {
 		return nil, refusalNew(RefusalCodeCall, "call %s: no such function in the state", call.CallFunction)
 	}

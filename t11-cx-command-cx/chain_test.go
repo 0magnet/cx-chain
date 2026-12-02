@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -143,13 +144,17 @@ func TestChainApplyRefused(t *testing.T) {
 	chain.SpecMemoryApply(spec)
 }
 
-// TestChainSpecRoundTrip reads back the spec it writes and refuses another
-// language version.
+// TestChainSpecRoundTrip reads back the spec it writes, with and without a
+// list of calls, and refuses another language version.
 func TestChainSpecRoundTrip(t *testing.T) {
 	spec := chainSpecDefault()
-	read, problem := chain.SpecRead(chain.SpecWrite(spec))
-	if problem != nil || read != spec {
-		t.Fatalf("read back %+v, %v, want %+v", read, problem, spec)
+	listed := chainSpecDefault()
+	listed.SpecCalls = []string{"bank.deposit", "token.*"}
+	for _, want := range []chain.Spec{spec, listed} {
+		read, problem := chain.SpecRead(chain.SpecWrite(want))
+		if problem != nil || !reflect.DeepEqual(read, want) {
+			t.Fatalf("read back %+v, %v, want %+v", read, problem, want)
+		}
 	}
 	spec.SpecLanguageVersion--
 	if _, problem := chain.SpecRead(chain.SpecWrite(spec)); problem == nil {

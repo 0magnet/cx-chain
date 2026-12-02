@@ -4,7 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/skycoin/skycoin/src/cipher"
@@ -255,8 +255,9 @@ func chainCallsRead(path string) ([]chain.Call, string) {
 
 // chainCompile compiles the sources with the memory sizes of the spec
 // already set, for genesis, publish, replay and a node. Each file is named
-// by its base name, which the compiled program stores, so other paths to
-// the same files compile the same program.
+// by its path below the directory that holds them all and compiled in the
+// order of that name, see chain.SourcesCanonical, so the same tree at
+// another path or given in another order compiles the same program.
 func chainCompile(sources []string) int {
 	if len(sources) == 0 {
 		return chainFail("the source files of the program are missing")
@@ -269,8 +270,13 @@ func chainCompile(sources []string) int {
 		return chainFail("a chain program takes no program arguments")
 	}
 	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetChain = true
-	for index := range fileNames {
-		fileNames[index] = filepath.Base(fileNames[index])
+	canonical, err := chain.SourcesCanonical(fileNames)
+	if err != nil {
+		return chainFail(err.Error())
+	}
+	files := slices.Clone(sourceCode)
+	for index, source := range canonical {
+		fileNames[index], sourceCode[index] = source.SourceName, files[source.SourceIndex]
 	}
 	if !parseProgram(compileOptions, fileNames, sourceCode) {
 		return valuetypes.CXCompilationError

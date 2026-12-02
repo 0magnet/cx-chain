@@ -1,0 +1,28 @@
+package token
+import "ledger"
+
+var supply i64
+var mints i32
+
+func mint(account str, amount i64) { global supply, mints
+	ledger.credit(account, amount)
+	supply = supply + amount
+	mints++
+	printf("minted %d to %s, supply %d\n", amount, account, supply)
+}
+
+func send(from str, to str, amount i64) {
+	if ledger.move(from, to, amount) {
+		printf("sent %d from %s to %s\n", amount, from, to)
+	} else {
+		printf("refused %d from %s to %s\n", amount, from, to)
+	}
+}
+
+func airdrop(count i32, amount i64) { global supply
+	for i := 0; i < count; i++ {
+		ledger.credit("pool", amount)
+		supply = supply + amount
+	}
+	printf("airdrop of %d, supply %d\n", count, supply)
+}

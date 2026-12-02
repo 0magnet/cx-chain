@@ -100,7 +100,7 @@ func StepApply(state []byte, spec Spec, call Call) (Step, *Refusal) {
 	modeRandomSeed(prgrm, step.StepPreviousHash)
 	prgrm.CxIrState.CxIrStateManagerGrowBoundary()
 	prgrm.CxIrState.StringPool.StringPoolFreeze()
-	fn, problem := chainCallFunction(prgrm, call)
+	fn, problem := chainCallFunction(prgrm, spec, call)
 	if problem != nil {
 		return step, problem
 	}

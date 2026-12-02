@@ -1,0 +1,10 @@
+# Calls of the bank chain, packages main, ledger and token in the
+# directory bank, for cx chain publish, see docs/Chain.md. A call without a
+# package calls a function of main.
+token.mint bob 50
+token.send alice bob 30
+token.send bob carol 500
+ledger.credit carol 5
+token.airdrop 3 2
+status
+main.status

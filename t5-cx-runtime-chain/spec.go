@@ -3,6 +3,7 @@ package chain
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,7 +15,9 @@ import (
 // Spec pins what makes the state image of a chain the same on every
 // node: the language version and the memory sizes, which are all stored in
 // the image, the most steps one call may take, and the version of the
-// chain mode rules.
+// chain mode rules. SpecCalls lists the functions a call may name, as
+// package.function or package.* for every function of a package, and nil
+// lets a call name any function in the state.
 type Spec struct {
 	SpecVersion         int64
 	SpecLanguageVersion int64
@@ -22,6 +25,7 @@ type Spec struct {
 	SpecHeapMax         valuetypes.Pointer
 	SpecStackSize       valuetypes.Pointer
 	SpecStepLimit       uint64
+	SpecCalls           []string
 }
 
 // SpecStepLimitDefault is the step_limit cx chain spec prints, about 245
@@ -37,8 +41,13 @@ const (
 	SpecVersionCurrent                   = SpecVersionFloatRefused
 )
 
-// chainSpecSection names the section of a chain spec file.
-const chainSpecSection = "chain"
+// chainSpecSection names the section of a chain spec file that holds its
+// keys, and chainSpecCallsSection the section that lists the functions a
+// call may name.
+const (
+	chainSpecSection      = "chain"
+	chainSpecCallsSection = "calls"
+)
 
 // Keys of the chain spec section.
 const (
@@ -51,8 +60,9 @@ const (
 )
 
 // SpecRead reads a chain spec in the CX text form, a [chain] section
-// with one key and value per line. Every key but spec_version must be there
-// once, and a spec without spec_version is version 1.
+// with one key and value per line and an optional [calls] section with one
+// function per line. Every key but spec_version must be there once, and a
+// spec without spec_version is version 1.
 func SpecRead(content []byte) (Spec, *Refusal) {
 	spec := Spec{SpecVersion: SpecVersionFloatHostDependentRefused}
 	sections, err := textsections.TextSectionsRead(content)
@@ -61,6 +71,23 @@ func SpecRead(content []byte) (Spec, *Refusal) {
 	}
 	seen := map[string]bool{}
 	for _, section := range sections {
+		if section.TextSectionName == chainSpecCallsSection {
+			if spec.SpecCalls != nil {
+				return spec, refusalNew(RefusalCodeSpec, "chain spec: [%s] is given twice", chainSpecCallsSection)
+			}
+			spec.SpecCalls = []string{}
+			for _, entry := range section.TextSectionEntries {
+				callable := strings.TrimSpace(entry.TextSectionEntryText)
+				if _, _, problem := callFunctionSplit(callable); problem != nil || !strings.Contains(callable, ".") || strings.Contains(callable, " ") {
+					return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: want package.function or package.*", entry.TextSectionEntryLine)
+				}
+				if slices.Contains(spec.SpecCalls, callable) {
+					return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: %s is given twice", entry.TextSectionEntryLine, callable)
+				}
+				spec.SpecCalls = append(spec.SpecCalls, callable)
+			}
+			continue
+		}
 		if section.TextSectionName != chainSpecSection {
 			return spec, refusalNew(RefusalCodeSpec, "chain spec: unknown section [%s]", section.TextSectionName)
 		}
@@ -116,7 +143,8 @@ func specMemorySize(value int64) valuetypes.Pointer {
 }
 
 // SpecWrite returns spec in the form SpecRead reads. A spec of version 1
-// has no spec_version line, so its text is the one it was made with.
+// has no spec_version line and a spec without SpecCalls no [calls]
+// section, so the text of an older spec is the one it was made with.
 func SpecWrite(spec Spec) []byte {
 	section := textsections.TextSection{TextSectionName: chainSpecSection, TextSectionColumns: []string{"key", "value"}}
 	lines := []string{
@@ -132,7 +160,15 @@ func SpecWrite(spec Spec) []byte {
 	for _, line := range lines {
 		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: line})
 	}
-	return textsections.TextSectionsWrite([]string{"CX chain spec, see docs/Chain.md"}, []textsections.TextSection{section})
+	sections := []textsections.TextSection{section}
+	if spec.SpecCalls != nil {
+		calls := textsections.TextSection{TextSectionName: chainSpecCallsSection, TextSectionColumns: []string{"function"}}
+		for _, callable := range spec.SpecCalls {
+			calls.TextSectionEntries = append(calls.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: callable})
+		}
+		sections = append(sections, calls)
+	}
+	return textsections.TextSectionsWrite([]string{"CX chain spec, see docs/Chain.md"}, sections)
 }
 
 // SpecCheck returns nil when this cx can run a chain with spec: the

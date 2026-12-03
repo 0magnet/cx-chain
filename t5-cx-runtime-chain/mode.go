@@ -14,7 +14,7 @@ import (
 // modeOperationsHostDependent names the opcodes outside the libraries whose
 // result can differ between hosts. Go computes these float functions with
 // assembly on some hosts and in Go on others.
-var modeOperationsHostDependent = map[string]bool{
+var modeOperationsHostDependent = map[opcodetable.CXBuiltinName]bool{
 	"f32.pow": true, "f32.acos": true, "f32.cos": true, "f32.asin": true, "f32.sin": true, "f32.log": true, "f32.log2": true, "f32.log10": true,
 	"f64.pow": true, "f64.acos": true, "f64.cos": true, "f64.asin": true, "f64.sin": true, "f64.log": true, "f64.log2": true, "f64.log10": true,
 }
@@ -37,7 +37,7 @@ func modeRefusal(prgrm *ast.CXProgram, spec Spec) *Refusal {
 		}
 		code := fn.Opcode
 		row, found := opcodetable.OpcodeLifecycleLiveByNumber(code)
-		name := row.Name
+		name := row.BuiltinName
 		if !found {
 			name = "a deprecated opcode"
 		}

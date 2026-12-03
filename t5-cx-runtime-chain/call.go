@@ -164,10 +164,10 @@ func chainCallInputs(prgrm *ast.CXProgram, fn *ast.CXFunction, call Call) ([][]b
 		case valuetypes.STR:
 			valuetypes.PtrWrite(input, 0, ast.StrAllocate(prgrm, argument))
 		default:
-			return nil, refusalNew(RefusalCodeCall, "call %s: argument %d has type %s, which a call cannot give", call.CallFunction, index+1, code.Name())
+			return nil, refusalNew(RefusalCodeCall, "call %s: argument %d has type %s, which a call cannot give", call.CallFunction, index+1, code.TypeName())
 		}
 		if err != nil {
-			return nil, refusalNew(RefusalCodeCall, "call %s: argument %d %q is not a %s", call.CallFunction, index+1, argument, code.Name())
+			return nil, refusalNew(RefusalCodeCall, "call %s: argument %d %q is not a %s", call.CallFunction, index+1, argument, code.TypeName())
 		}
 		inputs[index] = input
 	}

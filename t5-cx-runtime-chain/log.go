@@ -77,17 +77,17 @@ func LogEntryVerify(entry LogEntry, publicKey cipher.PubKey) *Refusal {
 // LogWrite returns entries in the CX text form, the format section and
 // then one line per entry.
 func LogWrite(entries []LogEntry) []byte {
-	format := textsections.TextSection{TextSectionName: logFormatSection, TextSectionColumns: []string{"key", "value"}}
-	format.TextSectionEntries = []textsections.TextSectionEntry{{TextSectionEntryText: fmt.Sprintf("%s %d", logFormatKey, logFormatVersion)}}
-	section := textsections.TextSection{TextSectionName: logSection, TextSectionColumns: []string{"sequence", "previous-hash", "state-hash", "steps", "signature", "call"}}
+	format := textsections.TextSection{TextSectionName: logFormatSection, TextSectionColumns: []textsections.TextSectionColumnName{"key", "value"}}
+	format.TextSectionEntries = []textsections.TextSectionEntry{{TextSectionEntryText: textsections.TextSectionEntryLineText(fmt.Sprintf("%s %d", logFormatKey, logFormatVersion))}}
+	section := textsections.TextSection{TextSectionName: logSection, TextSectionColumns: []textsections.TextSectionColumnName{"sequence", "previous-hash", "state-hash", "steps", "signature", "call"}}
 	for _, entry := range entries {
 		line := fmt.Sprintf("%d %x %x %d %s", entry.LogEntrySequence, entry.LogEntryPreviousHash, entry.LogEntryStateHash, entry.LogEntryStepCount, entry.LogEntrySignature.Hex())
 		if entry.LogEntryCall != "" {
 			line += " " + entry.LogEntryCall
 		}
-		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: line})
+		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: textsections.TextSectionEntryLineText(line)})
 	}
-	return textsections.TextSectionsWrite([]string{"CX chain log, see docs/Chain.md"}, []textsections.TextSection{format, section})
+	return textsections.TextSectionsWrite([]textsections.TextSectionCommentText{"CX chain log, see docs/Chain.md"}, []textsections.TextSection{format, section})
 }
 
 // LogRead reads the entries LogWrite writes. It checks the format and the
@@ -107,7 +107,7 @@ func LogRead(content []byte) ([]LogEntry, *Refusal) {
 			return nil, refusalNew(RefusalCodeEntry, "chain log: unknown section [%s]", section.TextSectionName)
 		}
 		for _, line := range section.TextSectionEntries {
-			entry, problem := logEntryParse(line.TextSectionEntryText)
+			entry, problem := logEntryParse(string(line.TextSectionEntryText))
 			if problem != nil {
 				return nil, refusalNew(RefusalCodeEntry, "chain log line %d: %s", line.TextSectionEntryLine, problem.RefusalMessage)
 			}
@@ -125,7 +125,7 @@ func logFormatCheck(sections []textsections.TextSection) *Refusal {
 	}
 	want := fmt.Sprintf("%s %d", logFormatKey, logFormatVersion)
 	format := sections[0].TextSectionEntries
-	if len(format) != 1 || strings.Join(strings.Fields(format[0].TextSectionEntryText), " ") != want {
+	if len(format) != 1 || strings.Join(strings.Fields(string(format[0].TextSectionEntryText)), " ") != want {
 		return refusalNew(RefusalCodeEntry, "chain log: the [%s] section must hold only %q, this cx reads format %d", logFormatSection, want, logFormatVersion)
 	}
 	return nil

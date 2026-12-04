@@ -163,7 +163,7 @@ func TestChainPackages(t *testing.T) {
 	defer ast.ProgramMemoryRelease(state)
 	var packages []string
 	for index := range state.CXPackages {
-		packages = append(packages, state.CXProgramNameText(state.CXPackages[index].NameGid))
+		packages = append(packages, string(state.CXProgramNameText(state.CXPackages[index].NameGid)))
 	}
 	ledgerAt, mainAt, tokenAt := slices.Index(packages, "ledger"), slices.Index(packages, "main"), slices.Index(packages, "token")
 	if ledgerAt < 0 || ledgerAt > mainAt || mainAt > tokenAt {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,7 +36,7 @@ func chainTestGenesis(t *testing.T, spec chain.Spec, name string) (chain.Step, s
 	var problem *chain.Refusal
 	printed := captureStdout(t, func() { step, problem = chain.StepGenesis(astbuild.AST, spec) })
 	if problem != nil {
-		t.Fatalf("genesis of %s: %s", name, problem.RefusalMessage)
+		t.Fatalf("genesis of %s: %s", name, problem.RefusalDescriptionText)
 	}
 	return step, printed
 }
@@ -44,14 +45,14 @@ func chainTestGenesis(t *testing.T, spec chain.Spec, name string) (chain.Step, s
 // it printed.
 func chainTestApply(t *testing.T, spec chain.Spec, state []byte, text string) (chain.Step, string) {
 	t.Helper()
-	call, problem := chain.CallParse(text)
+	call, problem := chain.CallParse(chain.CallLineText(text))
 	if problem != nil {
-		t.Fatal(problem.RefusalMessage)
+		t.Fatal(problem.RefusalDescriptionText)
 	}
 	var step chain.Step
 	printed := captureStdout(t, func() { step, problem = chain.StepApply(state, spec, call) })
 	if problem != nil {
-		t.Fatalf("call %s: %s", text, problem.RefusalMessage)
+		t.Fatalf("call %s: %s", text, problem.RefusalDescriptionText)
 	}
 	return step, printed
 }
@@ -128,7 +129,7 @@ func TestChainApplyRefused(t *testing.T) {
 	spec := chainSpecDefault()
 	step, _ := chainTestGenesis(t, spec, "counter.cx")
 	for _, text := range []string{"bc.missing", "missing.incCounter", "bc.addCounter", "bc.addCounter x", "bc.addCounter 1 2", "incCounter"} {
-		call, problem := chain.CallParse(text)
+		call, problem := chain.CallParse(chain.CallLineText(text))
 		if problem == nil {
 			_, problem = chain.StepApply(step.StepState, spec, call)
 		}
@@ -138,7 +139,7 @@ func TestChainApplyRefused(t *testing.T) {
 	}
 	other := spec
 	other.SpecStackSize *= 2
-	if _, problem := chain.StepApply(step.StepState, other, chain.Call{CallFunction: "bc.incCounter"}); problem == nil || !strings.Contains(problem.RefusalMessage, "stack") {
+	if _, problem := chain.StepApply(step.StepState, other, chain.Call{CallFunction: "bc.incCounter"}); problem == nil || !strings.Contains(string(problem.RefusalDescriptionText), "stack") {
 		t.Errorf("a spec with another stack size was not refused: %v", problem)
 	}
 	chain.SpecMemoryApply(spec)
@@ -149,7 +150,7 @@ func TestChainApplyRefused(t *testing.T) {
 func TestChainSpecRoundTrip(t *testing.T) {
 	spec := chainSpecDefault()
 	listed := chainSpecDefault()
-	listed.SpecCalls = []string{"bank.deposit", "token.*"}
+	listed.SpecCalls = []chain.SpecCallPatternText{"bank.deposit", "token.*"}
 	for _, want := range []chain.Spec{spec, listed} {
 		read, problem := chain.SpecRead(chain.SpecWrite(want))
 		if problem != nil || !reflect.DeepEqual(read, want) {
@@ -164,9 +165,9 @@ func TestChainSpecRoundTrip(t *testing.T) {
 
 // TestChainCallText reads back the call line it writes.
 func TestChainCallText(t *testing.T) {
-	call := chain.Call{CallFunction: "bc.add", CallArguments: []string{"6", "Wonder land", `a "quote"`, ""}}
+	call := chain.Call{CallFunction: "bc.add", CallArguments: []chain.CallArgumentText{"6", "Wonder land", `a "quote"`, ""}}
 	read, problem := chain.CallParse(chain.CallText(call))
-	if problem != nil || read.CallFunction != call.CallFunction || strings.Join(read.CallArguments, "|") != strings.Join(call.CallArguments, "|") {
+	if problem != nil || read.CallFunction != call.CallFunction || !slices.Equal(read.CallArguments, call.CallArguments) {
 		t.Fatalf("read back %+v, %v, want %+v", read, problem, call)
 	}
 }
@@ -260,17 +261,17 @@ func TestChainTwoNodes(t *testing.T) {
 			published, entries, problem = chain.LogPublish(astbuild.AST, spec, chainTestCalls(t, name), secretKey)
 		})
 		if problem != nil {
-			t.Fatalf("%s: publish: %s", name, problem.RefusalMessage)
+			t.Fatalf("%s: publish: %s", name, problem.RefusalDescriptionText)
 		}
 		received, problem := chain.LogRead(chain.LogWrite(entries))
 		if problem != nil {
-			t.Fatalf("%s: %s", name, problem.RefusalMessage)
+			t.Fatalf("%s: %s", name, problem.RefusalDescriptionText)
 		}
 		chainTestCompile(t, spec, name)
 		var replayed []chain.Step
 		printedB := captureStdout(t, func() { replayed, problem = chain.LogReplay(astbuild.AST, spec, received, publicKey) })
 		if problem != nil {
-			t.Fatalf("%s: replay: %s", name, problem.RefusalMessage)
+			t.Fatalf("%s: replay: %s", name, problem.RefusalDescriptionText)
 		}
 		if len(replayed) != len(published) || printedA != printedB {
 			t.Fatalf("%s: %d steps printing %q, the replay %d printing %q", name, len(published), printedA, len(replayed), printedB)
@@ -298,7 +299,7 @@ func TestChainTamperedRefused(t *testing.T) {
 		_, entries, problem = chain.LogPublish(astbuild.AST, spec, chainTestCalls(t, "counter.cx"), secretKey)
 	})
 	if problem != nil {
-		t.Fatal(problem.RefusalMessage)
+		t.Fatal(problem.RefusalDescriptionText)
 	}
 	tampers := []struct {
 		name   string
@@ -328,7 +329,7 @@ func TestChainTamperedRefused(t *testing.T) {
 				t.Errorf("%s changed, signed again %v: %d steps, %v, want entry 3 refused", tamper.name, signAgain, len(replayed), problem)
 				continue
 			}
-			t.Logf("%s changed, signed again %v: %s", tamper.name, signAgain, problem.RefusalMessage)
+			t.Logf("%s changed, signed again %v: %s", tamper.name, signAgain, problem.RefusalDescriptionText)
 		}
 	}
 	otherPublicKey, _ := cipher.GenerateKeyPair()
@@ -343,9 +344,9 @@ func TestChainTamperedRefused(t *testing.T) {
 // refusal, failing when there is none.
 func chainTestApplyRefusal(t *testing.T, spec chain.Spec, state []byte, text string) *chain.Refusal {
 	t.Helper()
-	call, problem := chain.CallParse(text)
+	call, problem := chain.CallParse(chain.CallLineText(text))
 	if problem != nil {
-		t.Fatal(problem.RefusalMessage)
+		t.Fatal(problem.RefusalDescriptionText)
 	}
 	captureStdout(t, func() { _, problem = chain.StepApply(state, spec, call) })
 	if problem == nil {
@@ -363,7 +364,7 @@ func TestChainStepLimit(t *testing.T) {
 	before := append([]byte(nil), step.StepState...)
 	problem := chainTestApplyRefusal(t, spec, step.StepState, "bc.spin")
 	if problem.RefusalCode != chain.RefusalCodeStepLimit {
-		t.Fatalf("bc.spin: %d %s, want the step limit", problem.RefusalCode, problem.RefusalMessage)
+		t.Fatalf("bc.spin: %d %s, want the step limit", problem.RefusalCode, problem.RefusalDescriptionText)
 	}
 	if !bytes.Equal(before, step.StepState) {
 		t.Fatal("the refused call changed the state")
@@ -379,7 +380,7 @@ func TestChainStepLimit(t *testing.T) {
 	}
 	exact.SpecStepLimit--
 	if problem := chainTestApplyRefusal(t, exact, step.StepState, "bc.count 100"); problem.RefusalCode != chain.RefusalCodeStepLimit {
-		t.Fatalf("bc.count 100 one step over: %s", problem.RefusalMessage)
+		t.Fatalf("bc.count 100 one step over: %s", problem.RefusalDescriptionText)
 	}
 }
 
@@ -419,7 +420,7 @@ func TestChainStepCounts(t *testing.T) {
 		var problem *chain.Refusal
 		captureStdout(t, func() { steps, _, problem = chain.LogPublish(astbuild.AST, spec, chainTestCalls(t, name), secretKey) })
 		if problem != nil {
-			t.Fatalf("%s: %s", name, problem.RefusalMessage)
+			t.Fatalf("%s: %s", name, problem.RefusalDescriptionText)
 		}
 		got := make([]uint64, min(len(steps), len(want)))
 		for index := range got {
@@ -447,11 +448,11 @@ func TestChainRecursionRefused(t *testing.T) {
 		compileRunSources(t, []string{"recursive.cx"}, []string{test.source})
 		var problem *chain.Refusal
 		captureStdout(t, func() { _, problem = chain.StepGenesis(astbuild.AST, spec) })
-		if problem == nil || problem.RefusalCode != chain.RefusalCodeRecursion || !strings.Contains(problem.RefusalMessage, test.cycle) {
+		if problem == nil || problem.RefusalCode != chain.RefusalCodeRecursion || !strings.Contains(string(problem.RefusalDescriptionText), test.cycle) {
 			t.Errorf("genesis of %q: %v, want a recursion refusal naming %s", test.source, problem, test.cycle)
 			continue
 		}
-		t.Log(problem.RefusalMessage)
+		t.Log(problem.RefusalDescriptionText)
 	}
 }
 
@@ -459,7 +460,7 @@ func TestChainRecursionRefused(t *testing.T) {
 // counts, with a message that says so.
 func TestChainLogFormatOld(t *testing.T) {
 	old := "# CX chain log, see docs/Chain.md\n[entries] sequence previous-hash state-hash signature call\n"
-	if _, problem := chain.LogRead([]byte(old)); problem == nil || !strings.Contains(problem.RefusalMessage, "format 1") {
+	if _, problem := chain.LogRead([]byte(old)); problem == nil || !strings.Contains(string(problem.RefusalDescriptionText), "format 1") {
 		t.Fatalf("a log of format 1: %v", problem)
 	}
 }
@@ -493,7 +494,7 @@ func TestChainFloatRefused(t *testing.T) {
 		compileRunSources(t, []string{"float.cx"}, []string{test.source})
 		var problem *chain.Refusal
 		captureStdout(t, func() { _, problem = chain.StepGenesis(astbuild.AST, spec) })
-		if problem == nil || problem.RefusalCode != chain.RefusalCodeOperation || !strings.Contains(problem.RefusalMessage, "f32 or f64") || !strings.Contains(problem.RefusalMessage, test.where) {
+		if problem == nil || problem.RefusalCode != chain.RefusalCodeOperation || !strings.Contains(string(problem.RefusalDescriptionText), "f32 or f64") || !strings.Contains(string(problem.RefusalDescriptionText), test.where) {
 			t.Errorf("genesis of %q: %v, want a float refusal naming %s", test.source, problem, test.where)
 			continue
 		}
@@ -502,7 +503,7 @@ func TestChainFloatRefused(t *testing.T) {
 		compileRunSources(t, []string{"float.cx"}, []string{test.source})
 		captureStdout(t, func() { _, problem = chain.StepGenesis(astbuild.AST, specVersion1) })
 		if problem != nil {
-			t.Errorf("genesis of %q with spec version 1: %s", test.source, problem.RefusalMessage)
+			t.Errorf("genesis of %q with spec version 1: %s", test.source, problem.RefusalDescriptionText)
 		}
 	}
 }
@@ -524,7 +525,7 @@ func TestChainSpecVersion1LogReplay(t *testing.T) {
 		t.Fatalf("the spec reads as version %d and writes back as\n%s", spec.SpecVersion, chain.SpecWrite(spec))
 	}
 	if problem != nil {
-		t.Skipf("%s, republish %s with cx chain publish", problem.RefusalMessage, chainTestSpecVersion1)
+		t.Skipf("%s, republish %s with cx chain publish", problem.RefusalDescriptionText, chainTestSpecVersion1)
 	}
 	publicKeyText, err := os.ReadFile(filepath.Join(chainTestSpecVersion1, "public_key.txt"))
 	if err != nil {
@@ -540,7 +541,7 @@ func TestChainSpecVersion1LogReplay(t *testing.T) {
 	}
 	entries, problem := chain.LogRead(content)
 	if problem != nil {
-		t.Fatal(problem.RefusalMessage)
+		t.Fatal(problem.RefusalDescriptionText)
 	}
 	source, err := os.ReadFile(filepath.Join(chainTestSpecVersion1, "genetic-float.cx"))
 	if err != nil {
@@ -553,7 +554,7 @@ func TestChainSpecVersion1LogReplay(t *testing.T) {
 	var steps []chain.Step
 	captureStdout(t, func() { steps, problem = chain.LogReplay(astbuild.AST, spec, entries, publicKey) })
 	if problem != nil {
-		t.Fatalf("replay: %s", problem.RefusalMessage)
+		t.Fatalf("replay: %s", problem.RefusalDescriptionText)
 	}
 	if len(steps) != len(entries) {
 		t.Fatalf("replayed %d steps of %d entries", len(steps), len(entries))
@@ -606,7 +607,7 @@ func TestChainConstants(t *testing.T) {
 		var problem *chain.Refusal
 		captureStdout(t, func() { step, problem = chain.StepGenesis(astbuild.AST, spec) })
 		if problem != nil {
-			t.Fatalf("genesis: %s", problem.RefusalMessage)
+			t.Fatalf("genesis: %s", problem.RefusalDescriptionText)
 		}
 		hashes := [3][32]byte{step.StepHash}
 		for count, want := range []string{"state 1 8\n", "state 2 16\n"} {

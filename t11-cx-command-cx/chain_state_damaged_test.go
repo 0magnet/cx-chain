@@ -39,7 +39,7 @@ func TestChainStateDamaged(t *testing.T) {
 	genesis, _ := chainTestGenesis(t, spec, "counter.cx")
 	call, problem := chain.CallParse("bc.incCounter")
 	if problem != nil {
-		t.Fatal(problem.RefusalMessage)
+		t.Fatal(problem.RefusalDescriptionText)
 	}
 	damages := chainStateDamages
 	random := rand.New(rand.NewPCG(1, 2))

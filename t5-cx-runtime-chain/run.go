@@ -115,7 +115,7 @@ func StepApply(state []byte, spec Spec, call Call) (Step, *Refusal) {
 	if err != nil {
 		return step, refusalNew(RefusalCodeRun, "call %s: %v", call.CallFunction, err)
 	}
-	if problem := chainRunCheck(prgrm, "call "+call.CallFunction); problem != nil {
+	if problem := chainRunCheck(prgrm, "call "+stepDescriptionText(call.CallFunction)); problem != nil {
 		return step, problem
 	}
 	return chainStepFinish(prgrm, step)
@@ -130,9 +130,12 @@ func chainMemoryCheck(prgrm *ast.CXProgram, spec Spec) *Refusal {
 	return nil
 }
 
+// stepDescriptionText names a step in a refusal, genesis or the call.
+type stepDescriptionText string
+
 // chainRunCheck prints the runtime error or failed assert that ended the
 // run of step and returns it, or nil when the run ended well.
-func chainRunCheck(prgrm *ast.CXProgram, step string) *Refusal {
+func chainRunCheck(prgrm *ast.CXProgram, step stepDescriptionText) *Refusal {
 	if prgrm.RuntimeError.RuntimeErrorRecordRaised {
 		code := printer.RuntimeErrorPrint(prgrm)
 		if code == valuetypes.CXRuntimeStepLimit {

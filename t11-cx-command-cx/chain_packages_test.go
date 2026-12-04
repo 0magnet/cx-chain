@@ -21,9 +21,9 @@ var chainTestBank = []string{"main.cx", "ledger/ledger.cx", "token/token.cx"}
 
 // chainTestBankCopy copies the files of the bank example below dir and
 // returns their paths in the order of order.
-func chainTestBankCopy(t *testing.T, dir string, order []int) []string {
+func chainTestBankCopy(t *testing.T, dir string, order []int) []ast.CXSourceFilePathText {
 	t.Helper()
-	var paths []string
+	var paths []ast.CXSourceFilePathText
 	for _, index := range order {
 		source, err := os.ReadFile(filepath.Join(chainTestExamples, "bank", chainTestBank[index]))
 		if err != nil {
@@ -36,14 +36,14 @@ func chainTestBankCopy(t *testing.T, dir string, order []int) []string {
 		if err := os.WriteFile(path, source, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		paths = append(paths, path)
+		paths = append(paths, ast.CXSourceFilePathText(path))
 	}
 	return paths
 }
 
 // chainTestCompilePaths compiles the source files at paths in chain mode,
 // named and ordered as chainCompile names and orders them.
-func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []string) error {
+func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []ast.CXSourceFilePathText) error {
 	t.Helper()
 	canonical, err := chain.SourcesCanonical(paths)
 	if err != nil {
@@ -52,11 +52,11 @@ func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []string) error 
 	names := make([]string, len(canonical))
 	sources := make([]string, len(canonical))
 	for index, source := range canonical {
-		content, err := os.ReadFile(source.SourcePath)
+		content, err := os.ReadFile(string(source.SourcePath))
 		if err != nil {
 			t.Fatal(err)
 		}
-		names[index], sources[index] = source.SourceName, string(content)
+		names[index], sources[index] = string(source.SourceName), string(content)
 	}
 	initProgram()
 	chain.SpecMemoryApply(spec)
@@ -74,7 +74,7 @@ func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []string) error 
 
 // chainTestBankPublish compiles the bank example from paths and publishes
 // its calls, returning the steps, the entries and what the calls printed.
-func chainTestBankPublish(t *testing.T, spec chain.Spec, paths []string, secretKey cipher.SecKey) ([]chain.Step, []chain.LogEntry, string) {
+func chainTestBankPublish(t *testing.T, spec chain.Spec, paths []ast.CXSourceFilePathText, secretKey cipher.SecKey) ([]chain.Step, []chain.LogEntry, string) {
 	t.Helper()
 	if err := chainTestCompilePaths(t, spec, paths); err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func chainTestBankPublish(t *testing.T, spec chain.Spec, paths []string, secretK
 		steps, entries, problem = chain.LogPublish(astbuild.AST, spec, chainTestCalls(t, "bank.cx"), secretKey)
 	})
 	if problem != nil {
-		t.Fatalf("publish: %s", problem.RefusalMessage)
+		t.Fatalf("publish: %s", problem.RefusalDescriptionText)
 	}
 	return steps, entries, printed
 }
@@ -97,23 +97,23 @@ func TestChainSourcesCanonical(t *testing.T) {
 	root := t.TempDir()
 	cases := []struct {
 		paths []string
-		want  []string
+		want  []ast.CXSourceFilePathText
 	}{
-		{[]string{"a/b/counter.cx"}, []string{"counter.cx"}},
-		{[]string{"a/z.cx", "a/m.cx"}, []string{"m.cx", "z.cx"}},
-		{[]string{"a/token/token.cx", "a/main.cx", "a/ledger/ledger.cx"}, []string{"ledger/ledger.cx", "main.cx", "token/token.cx"}},
-		{[]string{"a/x/one.cx", "a/y/one.cx"}, []string{"x/one.cx", "y/one.cx"}},
+		{[]string{"a/b/counter.cx"}, []ast.CXSourceFilePathText{"counter.cx"}},
+		{[]string{"a/z.cx", "a/m.cx"}, []ast.CXSourceFilePathText{"m.cx", "z.cx"}},
+		{[]string{"a/token/token.cx", "a/main.cx", "a/ledger/ledger.cx"}, []ast.CXSourceFilePathText{"ledger/ledger.cx", "main.cx", "token/token.cx"}},
+		{[]string{"a/x/one.cx", "a/y/one.cx"}, []ast.CXSourceFilePathText{"x/one.cx", "y/one.cx"}},
 	}
 	for _, test := range cases {
-		var paths []string
+		var paths []ast.CXSourceFilePathText
 		for _, path := range test.paths {
-			paths = append(paths, filepath.Join(root, filepath.FromSlash(path)))
+			paths = append(paths, ast.CXSourceFilePathText(filepath.Join(root, filepath.FromSlash(path))))
 		}
 		canonical, err := chain.SourcesCanonical(paths)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var names []string
+		var names []ast.CXSourceFilePathText
 		for _, source := range canonical {
 			names = append(names, source.SourceName)
 			if source.SourcePath != paths[source.SourceIndex] {
@@ -124,7 +124,7 @@ func TestChainSourcesCanonical(t *testing.T) {
 			t.Errorf("%v named %v, want %v", test.paths, names, test.want)
 		}
 	}
-	if _, err := chain.SourcesCanonical([]string{filepath.Join(root, "a.cx"), filepath.Join(root, "a.cx")}); err == nil {
+	if _, err := chain.SourcesCanonical([]ast.CXSourceFilePathText{ast.CXSourceFilePathText(filepath.Join(root, "a.cx")), ast.CXSourceFilePathText(filepath.Join(root, "a.cx"))}); err == nil {
 		t.Error("a file given twice was not refused")
 	}
 }
@@ -149,7 +149,7 @@ func TestChainPackages(t *testing.T) {
 	var problem *chain.Refusal
 	captureStdout(t, func() { replayed, problem = chain.LogReplay(astbuild.AST, spec, entries, publicKey) })
 	if problem != nil {
-		t.Fatalf("replay: %s", problem.RefusalMessage)
+		t.Fatalf("replay: %s", problem.RefusalDescriptionText)
 	}
 	for index := range published {
 		if replayed[index].StepHash != published[index].StepHash {
@@ -182,7 +182,7 @@ func TestChainPackagesTamperedRefused(t *testing.T) {
 	if entries[4].LogEntryCall != `ledger.credit "carol" "5"` {
 		t.Fatalf("entry 4 is %q", entries[4].LogEntryCall)
 	}
-	for _, call := range []string{`ledger.credit "carol" "6"`, `token.mint "carol" "5"`, `main.status`} {
+	for _, call := range []chain.CallLineText{`ledger.credit "carol" "6"`, `token.mint "carol" "5"`, `main.status`} {
 		tampered := slices.Clone(entries)
 		tampered[4].LogEntryCall = call
 		signature, err := cipher.SignHash(chain.LogEntryHash(tampered[4]), secretKey)
@@ -207,7 +207,7 @@ func TestChainPackagesTamperedRefused(t *testing.T) {
 // package.*. A call without a package is a call of main.
 func TestChainCallsListed(t *testing.T) {
 	spec := chainSpecDefault()
-	spec.SpecCalls = []string{"token.*", "main.status"}
+	spec.SpecCalls = []chain.SpecCallPatternText{"token.*", "main.status"}
 	paths := chainTestBankCopy(t, t.TempDir(), []int{0, 1, 2})
 	if err := chainTestCompilePaths(t, spec, paths); err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func TestChainCallsListed(t *testing.T) {
 	var problem *chain.Refusal
 	captureStdout(t, func() { step, problem = chain.StepGenesis(astbuild.AST, spec) })
 	if problem != nil {
-		t.Fatal(problem.RefusalMessage)
+		t.Fatal(problem.RefusalDescriptionText)
 	}
 	for _, text := range []string{"ledger.credit carol 5", "ledger.show", "main.main", "main"} {
 		if problem := chainTestApplyRefusal(t, spec, step.StepState, text); problem.RefusalCode != chain.RefusalCodeCallNotListed {
@@ -230,7 +230,7 @@ func TestChainCallsListed(t *testing.T) {
 	}
 	for _, bad := range []string{"status", "bank.", ".status", "a b"} {
 		listed := chainSpecDefault()
-		listed.SpecCalls = []string{bad}
+		listed.SpecCalls = []chain.SpecCallPatternText{chain.SpecCallPatternText(bad)}
 		if _, problem := chain.SpecRead(chain.SpecWrite(listed)); problem == nil {
 			t.Errorf("a [calls] entry %q was not refused", bad)
 		}
@@ -250,7 +250,7 @@ func TestChainPackagesStepLimit(t *testing.T) {
 	var problem *chain.Refusal
 	captureStdout(t, func() { genesis, problem = chain.StepGenesis(astbuild.AST, spec) })
 	if problem != nil {
-		t.Fatal(problem.RefusalMessage)
+		t.Fatal(problem.RefusalDescriptionText)
 	}
 	credit, _ := chainTestApply(t, spec, genesis.StepState, "ledger.credit pool 2")
 	two, _ := chainTestApply(t, spec, genesis.StepState, "token.airdrop 2 2")

@@ -84,11 +84,11 @@ func modeFloatRefusal(prgrm *ast.CXProgram) *Refusal {
 		if pkg.Globals != nil {
 			for _, field := range pkg.Globals.Fields {
 				if modeSignatureFloat(prgrm, field) {
-					name := prgrm.CXTypeSignatureFromArrayGet(field).Name
+					name := prgrm.CXTypeSignatureFromArrayGet(field).NameGid
 					if prgrm.CXProgramGlobalConstant(packageIndex, name) {
-						return modeFloatRefusalNew("the const", pool.StringPoolText(pkg.Name)+"."+pool.StringPoolText(name))
+						return modeFloatRefusalNew("the const", pool.StringPoolText(pkg.NameGid)+"."+pool.StringPoolText(name))
 					}
-					return modeFloatRefusalNew("the global", pool.StringPoolText(pkg.Name)+"."+pool.StringPoolText(prgrm.CXTypeSignatureFromArrayGet(field).Name))
+					return modeFloatRefusalNew("the global", pool.StringPoolText(pkg.NameGid)+"."+pool.StringPoolText(prgrm.CXTypeSignatureFromArrayGet(field).NameGid))
 				}
 			}
 		}
@@ -96,7 +96,7 @@ func modeFloatRefusal(prgrm *ast.CXProgram) *Refusal {
 			strct := prgrm.StructFromArrayGet(structIndex)
 			for _, field := range strct.Fields {
 				if modeSignatureFloat(prgrm, field) {
-					return modeFloatRefusalNew("the struct", pool.StringPoolText(pkg.Name)+"."+pool.StringPoolText(strct.Name))
+					return modeFloatRefusalNew("the struct", pool.StringPoolText(pkg.NameGid)+"."+pool.StringPoolText(strct.NameGid))
 				}
 			}
 		}

@@ -162,7 +162,7 @@ func chainCallInputs(prgrm *ast.CXProgram, fn *ast.CXFunction, call Call) ([][]b
 			value, err = strconv.ParseFloat(argument, 64)
 			valuetypes.F64Write(input, 0, value)
 		case valuetypes.STR:
-			valuetypes.PtrWrite(input, 0, ast.StrAllocate(prgrm, argument))
+			valuetypes.PtrWrite(input, 0, ast.StrAllocate(prgrm, valuetypes.StrText(argument)))
 		default:
 			return nil, refusalNew(RefusalCodeCall, "call %s: argument %d has type %s, which a call cannot give", call.CallFunction, index+1, code.TypeName())
 		}

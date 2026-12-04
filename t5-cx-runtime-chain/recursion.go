@@ -96,9 +96,9 @@ func recursionCyclePath(graphImage *ir.Image, start uint32, end uint32) []uint32
 func recursionFunctionName(prgrm *ast.CXProgram, index uint32) string {
 	fn := prgrm.CXProgramFunctionSlotLive(int(index))
 	pool := &prgrm.CxIrState.StringPool
-	name := pool.StringPoolText(fn.Name)
+	name := pool.StringPoolText(fn.NameGid)
 	if pkg, err := prgrm.PackageFromArrayGet(fn.Package); err == nil {
-		name = pool.StringPoolText(pkg.Name) + "." + name
+		name = pool.StringPoolText(pkg.NameGid) + "." + name
 	}
 	return name
 }

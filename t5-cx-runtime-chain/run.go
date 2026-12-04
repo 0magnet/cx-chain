@@ -51,7 +51,7 @@ func StepGenesis(prgrm *ast.CXProgram, spec Spec) (Step, *Refusal) {
 	if problem := chainMemoryCheck(prgrm, spec); problem != nil {
 		return step, problem
 	}
-	prgrm.CxIrState.CxIrStateManagerGrowBoundary()
+	prgrm.CxIrState.CxIrStateMngGrowBoundary()
 	prgrm.CxIrState.StringPool.StringPoolFreeze()
 	compiled, err := ast.CXProgramSerialize(prgrm, true, nil)
 	if err != nil {
@@ -98,7 +98,7 @@ func StepApply(state []byte, spec Spec, call Call) (Step, *Refusal) {
 	}
 	modeLibrariesClear(prgrm)
 	modeRandomSeed(prgrm, step.StepPreviousHash)
-	prgrm.CxIrState.CxIrStateManagerGrowBoundary()
+	prgrm.CxIrState.CxIrStateMngGrowBoundary()
 	prgrm.CxIrState.StringPool.StringPoolFreeze()
 	fn, problem := chainCallFunction(prgrm, spec, call)
 	if problem != nil {

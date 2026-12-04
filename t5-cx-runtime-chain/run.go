@@ -13,7 +13,6 @@ import (
 	// loop, see docs/GarbageCollector.md.
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-runtime-interpreter"
-	"github.com/skycoin/skycoin-cx/t4-cx-runtime-opcodes"
 	"github.com/skycoin/skycoin-cx/t4-cx-runtime-printer"
 )
 
@@ -143,7 +142,7 @@ func chainRunCheck(prgrm *ast.CXProgram, step stepDescriptionText) *Refusal {
 		}
 		return refusalNew(RefusalCodeRun, "%s ended with a runtime error, exit code %d", step, code)
 	}
-	if opcodes.AssertFailed() {
+	if prgrm.ProgramAssertFailed {
 		return refusalNew(RefusalCodeRun, "%s failed an assert", step)
 	}
 	return nil

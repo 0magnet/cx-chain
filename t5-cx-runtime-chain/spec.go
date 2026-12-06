@@ -23,7 +23,7 @@ type Spec struct {
 	SpecLanguageVersion int64
 	SpecHeapInitial     valuetypes.Pointer
 	SpecHeapMax         valuetypes.Pointer
-	SpecStackSize       valuetypes.Pointer
+	SpecStackSizeBytes  valuetypes.Pointer
 	SpecStepLimit       uint64
 	SpecCalls           []SpecCallPatternText
 }
@@ -106,30 +106,30 @@ func SpecRead(content []byte) (Spec, *Refusal) {
 				return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: want a key and a value", entry.TextSectionEntryLine)
 			}
 			key := sectionKeyName(fields[0])
-			number, err := strconv.ParseInt(fields[1], 10, 64)
-			if err != nil || number <= 0 {
+			parsedInt, err := strconv.ParseInt(fields[1], 10, 64)
+			if err != nil || parsedInt <= 0 {
 				return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: %q is not a positive number", entry.TextSectionEntryLine, fields[1])
 			}
 			if seen[key] {
 				return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: %s is given twice", entry.TextSectionEntryLine, key)
 			}
 			seen[key] = true
-			if key != chainSpecKeyLanguageVersion && key != chainSpecKeyStepLimit && number > math.MaxInt32 {
+			if key != chainSpecKeyLanguageVersion && key != chainSpecKeyStepLimit && parsedInt > math.MaxInt32 {
 				return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: %s is above %d", entry.TextSectionEntryLine, key, math.MaxInt32)
 			}
 			switch key {
 			case chainSpecKeyLanguageVersion:
-				spec.SpecLanguageVersion = number
+				spec.SpecLanguageVersion = parsedInt
 			case chainSpecKeyHeapInitial:
-				spec.SpecHeapInitial = specMemorySize(number)
+				spec.SpecHeapInitial = specMemorySize(parsedInt)
 			case chainSpecKeyHeapMax:
-				spec.SpecHeapMax = specMemorySize(number)
+				spec.SpecHeapMax = specMemorySize(parsedInt)
 			case chainSpecKeyStackSize:
-				spec.SpecStackSize = specMemorySize(number)
+				spec.SpecStackSizeBytes = specMemorySize(parsedInt)
 			case chainSpecKeyStepLimit:
-				spec.SpecStepLimit = uint64(number)
+				spec.SpecStepLimit = uint64(parsedInt)
 			case chainSpecKeyVersion:
-				spec.SpecVersion = number
+				spec.SpecVersion = parsedInt
 			default:
 				return spec, refusalNew(RefusalCodeSpec, "chain spec line %d: unknown key %s", entry.TextSectionEntryLine, key)
 			}
@@ -145,11 +145,11 @@ func SpecRead(content []byte) (Spec, *Refusal) {
 
 // specMemorySize returns a memory size of a spec, which SpecRead has
 // checked to be at most math.MaxInt32, as a Pointer.
-func specMemorySize(size int64) valuetypes.Pointer {
-	if size < 0 || size > math.MaxInt32 {
+func specMemorySize(sizeBytes int64) valuetypes.Pointer {
+	if sizeBytes < 0 || sizeBytes > math.MaxInt32 {
 		return 0
 	}
-	return valuetypes.Pointer(size)
+	return valuetypes.Pointer(sizeBytes)
 }
 
 // SpecWrite returns spec in the form SpecRead reads. A spec of version 1
@@ -161,7 +161,7 @@ func SpecWrite(spec Spec) []byte {
 		textsections.TextSectionEntryLineText(fmt.Sprintf("%s %d", chainSpecKeyLanguageVersion, spec.SpecLanguageVersion)),
 		textsections.TextSectionEntryLineText(fmt.Sprintf("%s %d", chainSpecKeyHeapInitial, spec.SpecHeapInitial)),
 		textsections.TextSectionEntryLineText(fmt.Sprintf("%s %d", chainSpecKeyHeapMax, spec.SpecHeapMax)),
-		textsections.TextSectionEntryLineText(fmt.Sprintf("%s %d", chainSpecKeyStackSize, spec.SpecStackSize)),
+		textsections.TextSectionEntryLineText(fmt.Sprintf("%s %d", chainSpecKeyStackSize, spec.SpecStackSizeBytes)),
 		textsections.TextSectionEntryLineText(fmt.Sprintf("%s %d", chainSpecKeyStepLimit, spec.SpecStepLimit)),
 	}
 	if spec.SpecVersion != SpecVersionFloatHostDependentRefused {
@@ -197,7 +197,7 @@ func SpecCheck(spec Spec) *Refusal {
 	if spec.SpecHeapInitial > spec.SpecHeapMax {
 		return refusalNew(RefusalCodeSpec, "chain spec: heap_initial %d is above heap_max %d", spec.SpecHeapInitial, spec.SpecHeapMax)
 	}
-	if spec.SpecHeapMax > opcodetable.EscapeOffsetFlag/2 || spec.SpecStackSize > opcodetable.EscapeOffsetFlag/4 {
+	if spec.SpecHeapMax > opcodetable.EscapeOffsetFlag/2 || spec.SpecStackSizeBytes > opcodetable.EscapeOffsetFlag/4 {
 		return refusalNew(RefusalCodeSpec, "chain spec: heap_max is at most %d and stack_size at most %d", opcodetable.EscapeOffsetFlag/2, opcodetable.EscapeOffsetFlag/4)
 	}
 	return nil
@@ -209,5 +209,5 @@ func SpecCheck(spec Spec) *Refusal {
 func SpecMemoryApply(spec Spec) {
 	opcodetable.HeapSizeInit = spec.SpecHeapInitial
 	opcodetable.HeapSizeMaxBytes = spec.SpecHeapMax
-	opcodetable.StackSizeBytes = spec.SpecStackSize
+	opcodetable.StackSizeBytes = spec.SpecStackSizeBytes
 }

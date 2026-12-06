@@ -123,8 +123,8 @@ func StepApply(state []byte, spec Spec, call Call) (Step, *Refusal) {
 // chainMemoryCheck returns nil when the memory of prgrm has the sizes of
 // spec, which are part of its image.
 func chainMemoryCheck(prgrm *ast.CXProgram, spec Spec) *Refusal {
-	if prgrm.Stack.SizeBytes != spec.SpecStackSize || ast.HeapCap(prgrm) != spec.SpecHeapMax || opcodetable.HeapSizeInit != spec.SpecHeapInitial {
-		return refusalNew(RefusalCodeState, "the program has stack %d and heap cap %d, the chain spec says %d and %d", prgrm.Stack.SizeBytes, ast.HeapCap(prgrm), spec.SpecStackSize, spec.SpecHeapMax)
+	if prgrm.Stack.SizeBytes != spec.SpecStackSizeBytes || ast.HeapCap(prgrm) != spec.SpecHeapMax || opcodetable.HeapSizeInit != spec.SpecHeapInitial {
+		return refusalNew(RefusalCodeState, "the program has stack %d and heap cap %d, the chain spec says %d and %d", prgrm.Stack.SizeBytes, ast.HeapCap(prgrm), spec.SpecStackSizeBytes, spec.SpecHeapMax)
 	}
 	return nil
 }

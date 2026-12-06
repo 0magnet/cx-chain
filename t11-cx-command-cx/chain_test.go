@@ -138,7 +138,7 @@ func TestFunctionalChainApplyRefused(t *testing.T) {
 		}
 	}
 	other := spec
-	other.SpecStackSize *= 2
+	other.SpecStackSizeBytes *= 2
 	if _, problem := chain.StepApply(step.StepState, other, chain.Call{CallFunction: "bc.incCounter"}); problem == nil || !strings.Contains(string(problem.RefusalDescriptionText), "stack") {
 		t.Errorf("a spec with another stack size was not refused: %v", problem)
 	}

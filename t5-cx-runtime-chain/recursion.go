@@ -63,14 +63,14 @@ func recursionCyclePath(graphImage *ir.Image, start uint32, end uint32) []uint32
 	previous := map[uint32]uint32{start: start}
 	queue := []uint32{start}
 	for len(queue) > 0 {
-		id := queue[0]
+		funcIndex := queue[0]
 		queue = queue[1:]
-		if id == end {
+		if funcIndex == end {
 			break
 		}
-		for _, instr := range graphImage.ImageFuncs[id].FuncCode {
+		for _, instr := range graphImage.ImageFuncs[funcIndex].FuncCode {
 			if _, seen := previous[instr.InstrM]; !seen {
-				previous[instr.InstrM] = id
+				previous[instr.InstrM] = funcIndex
 				queue = append(queue, instr.InstrM)
 			}
 		}
@@ -79,9 +79,9 @@ func recursionCyclePath(graphImage *ir.Image, start uint32, end uint32) []uint32
 		return []uint32{start}
 	}
 	path := []uint32{end}
-	for id := end; id != start; {
-		id = previous[id]
-		path = append(path, id)
+	for funcIndex := end; funcIndex != start; {
+		funcIndex = previous[funcIndex]
+		path = append(path, funcIndex)
 	}
 	for left, right := 0, len(path)-1; left < right; left, right = left+1, right-1 {
 		path[left], path[right] = path[right], path[left]

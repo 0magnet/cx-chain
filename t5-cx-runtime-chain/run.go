@@ -123,8 +123,8 @@ func StepApply(state []byte, spec Spec, call Call) (Step, *Refusal) {
 // chainMemoryCheck returns nil when the memory of prgrm has the sizes of
 // spec, which are part of its image.
 func chainMemoryCheck(prgrm *ast.CXProgram, spec Spec) *Refusal {
-	if prgrm.Stack.Size != spec.SpecStackSize || ast.HeapCap(prgrm) != spec.SpecHeapMax || opcodetable.HeapSizeInit != spec.SpecHeapInitial {
-		return refusalNew(RefusalCodeState, "the program has stack %d and heap cap %d, the chain spec says %d and %d", prgrm.Stack.Size, ast.HeapCap(prgrm), spec.SpecStackSize, spec.SpecHeapMax)
+	if prgrm.Stack.SizeBytes != spec.SpecStackSize || ast.HeapCap(prgrm) != spec.SpecHeapMax || opcodetable.HeapSizeInit != spec.SpecHeapInitial {
+		return refusalNew(RefusalCodeState, "the program has stack %d and heap cap %d, the chain spec says %d and %d", prgrm.Stack.SizeBytes, ast.HeapCap(prgrm), spec.SpecStackSize, spec.SpecHeapMax)
 	}
 	return nil
 }
@@ -152,7 +152,7 @@ func chainRunCheck(prgrm *ast.CXProgram, step stepDescriptionText) *Refusal {
 // state of step. The stack holds no live frame between steps, so it is
 // cleared, and the call stack is emptied.
 func chainStepFinish(prgrm *ast.CXProgram, step Step) (Step, *Refusal) {
-	clear(prgrm.Memory[prgrm.Stack.StartsAt : prgrm.Stack.StartsAt+prgrm.Stack.Size])
+	clear(prgrm.Memory[prgrm.Stack.StartsAt : prgrm.Stack.StartsAt+prgrm.Stack.SizeBytes])
 	prgrm.Stack.Pointer = 0
 	prgrm.CallStackTop = 0
 	clear(prgrm.CallStack)

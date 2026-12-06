@@ -31,10 +31,10 @@ var chainStateDamages = [][]chainStateDamage{
 	{{962, 215}, {2405, 42}, {1935, 215}},
 }
 
-// TestChainStateDamaged applies a call to damaged counter states, the
+// TestFunctionalChainStateDamaged applies a call to damaged counter states, the
 // damages above and random ones of a fixed seed. Each apply returns a
 // step or a refusal, and none ends the process.
-func TestChainStateDamaged(t *testing.T) {
+func TestFunctionalChainStateDamaged(t *testing.T) {
 	spec := chainSpecDefault()
 	genesis, _ := chainTestGenesis(t, spec, "counter.cx")
 	call, problem := chain.CallParse("bc.incCounter")

@@ -73,7 +73,7 @@ names. Before, files given in another order gave another state.
 A damaged state is refused, never run. `ast.Deserialize` checks the sections
 and then every reference from one table of the program to another, such as
 a package index or a function Gid, and fails with an error naming the first
-one that is not in the program. `TestChainStateDamaged` applies a call to
+one that is not in the program. `TestFunctionalChainStateDamaged` applies a call to
 damaged states.
 
 ## Chain mode
@@ -226,8 +226,8 @@ each publish.
 
 `make test-wasm` runs `check-chain-wasm.sh`: the native cx publishes the four
 examples, cx.wasm under Node replays them and must print the same, and a log
-with one call changed is refused. `TestChainTwoNodes` and
-`TestChainTamperedRefused` do the same in Go.
+with one call changed is refused. `TestFunctionalChainTwoNodes` and
+`TestFunctionalChainTamperedRefused` do the same in Go.
 
 ## Refusal codes
 

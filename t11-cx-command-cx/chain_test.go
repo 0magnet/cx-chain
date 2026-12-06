@@ -57,10 +57,10 @@ func chainTestApply(t *testing.T, spec chain.Spec, state []byte, text string) (c
 	return step, printed
 }
 
-// TestChainCounter runs the counter through genesis and three calls. Each
+// TestFunctionalChainCounter runs the counter through genesis and three calls. Each
 // call starts from the hash the one before ended with, and a run of the
 // same steps gives the same hashes.
-func TestChainCounter(t *testing.T) {
+func TestFunctionalChainCounter(t *testing.T) {
 	spec := chainSpecDefault()
 	var first []chain.Step
 	for run := 0; run < 2; run++ {
@@ -89,10 +89,10 @@ func TestChainCounter(t *testing.T) {
 	}
 }
 
-// TestChainSlicesAndStrings keeps slice and str globals on the heap across
+// TestFunctionalChainSlicesAndStrings keeps slice and str globals on the heap across
 // calls, the state that the 2019 and 2020 chains lost, and a call that only
 // reads leaves the state as it was.
-func TestChainSlicesAndStrings(t *testing.T) {
+func TestFunctionalChainSlicesAndStrings(t *testing.T) {
 	spec := chainSpecDefault()
 	step, printed := chainTestGenesis(t, spec, "slices.cx")
 	if printed != "1\n2\n3\n4\nOnce\nupon\na\ntime\n" {
@@ -109,9 +109,9 @@ func TestChainSlicesAndStrings(t *testing.T) {
 	}
 }
 
-// TestChainContract appends to a []str global set by a literal, which
+// TestFunctionalChainContract appends to a []str global set by a literal, which
 // crashed the 2019 peer and failed the second call on cx-chains.
-func TestChainContract(t *testing.T) {
+func TestFunctionalChainContract(t *testing.T) {
 	spec := chainSpecDefault()
 	step, _ := chainTestGenesis(t, spec, "contract.cx")
 	for _, address := range []string{"first", "second", "third"} {
@@ -123,9 +123,9 @@ func TestChainContract(t *testing.T) {
 	}
 }
 
-// TestChainApplyRefused refuses a call that names no function in the
+// TestFunctionalChainApplyRefused refuses a call that names no function in the
 // state, gives the wrong arguments, or a state with other memory sizes.
-func TestChainApplyRefused(t *testing.T) {
+func TestFunctionalChainApplyRefused(t *testing.T) {
 	spec := chainSpecDefault()
 	step, _ := chainTestGenesis(t, spec, "counter.cx")
 	for _, text := range []string{"bc.missing", "missing.incCounter", "bc.addCounter", "bc.addCounter x", "bc.addCounter 1 2", "incCounter"} {
@@ -145,9 +145,9 @@ func TestChainApplyRefused(t *testing.T) {
 	chain.SpecMemoryApply(spec)
 }
 
-// TestChainSpecRoundTrip reads back the spec it writes, with and without a
+// TestFunctionalChainSpecRoundTrip reads back the spec it writes, with and without a
 // list of calls, and refuses another language version.
-func TestChainSpecRoundTrip(t *testing.T) {
+func TestFunctionalChainSpecRoundTrip(t *testing.T) {
 	spec := chainSpecDefault()
 	listed := chainSpecDefault()
 	listed.SpecCalls = []chain.SpecCallPatternText{"bank.deposit", "token.*"}
@@ -163,8 +163,8 @@ func TestChainSpecRoundTrip(t *testing.T) {
 	}
 }
 
-// TestChainCallText reads back the call line it writes.
-func TestChainCallText(t *testing.T) {
+// TestFunctionalChainCallText reads back the call line it writes.
+func TestFunctionalChainCallText(t *testing.T) {
 	call := chain.Call{CallFunction: "bc.add", CallArguments: []chain.CallArgumentText{"6", "Wonder land", `a "quote"`, ""}}
 	read, problem := chain.CallParse(chain.CallText(call))
 	if problem != nil || read.CallFunction != call.CallFunction || !slices.Equal(read.CallArguments, call.CallArguments) {
@@ -172,12 +172,12 @@ func TestChainCallText(t *testing.T) {
 	}
 }
 
-// TestChainGeneticSeeded runs genetic, whose rand calls draw from the
+// TestFunctionalChainGeneticSeeded runs genetic, whose rand calls draw from the
 // source seeded with the hash of the state before each step. Two replays of
 // the same calls give the same output and hashes, which the old chains did
 // not. A fresh compile in this process names its temporaries apart, so the
 // replays share one genesis, and cx chain replay checks genesis.
-func TestChainGeneticSeeded(t *testing.T) {
+func TestFunctionalChainGeneticSeeded(t *testing.T) {
 	spec := chainSpecDefault()
 	genesis, _ := chainTestGenesis(t, spec, "genetic.cx")
 	var hashes []string
@@ -196,10 +196,10 @@ func TestChainGeneticSeeded(t *testing.T) {
 	}
 }
 
-// TestChainModeRefused refuses at genesis a program that calls a library,
+// TestFunctionalChainModeRefused refuses at genesis a program that calls a library,
 // reads the clock or calls a float function that depends on the host, in
 // specs of version 1 and 2.
-func TestChainModeRefused(t *testing.T) {
+func TestFunctionalChainModeRefused(t *testing.T) {
 	spec := chainSpecDefault()
 	specVersion1 := spec
 	specVersion1.SpecVersion = chain.SpecVersionFloatHostDependentRefused
@@ -246,10 +246,10 @@ func chainTestCalls(t *testing.T, name string) []chain.Call {
 	return calls
 }
 
-// TestChainTwoNodes publishes each example on node A and replays the log
+// TestFunctionalChainTwoNodes publishes each example on node A and replays the log
 // it writes on node B, which compiles the program itself and must reach
 // the hash of every entry. make test-wasm runs node B as cx.wasm too.
-func TestChainTwoNodes(t *testing.T) {
+func TestFunctionalChainTwoNodes(t *testing.T) {
 	spec := chainSpecDefault()
 	publicKey, secretKey := cipher.GenerateKeyPair()
 	for _, name := range []string{"counter.cx", "genetic.cx", "slices.cx", "contract.cx"} {
@@ -285,11 +285,11 @@ func TestChainTwoNodes(t *testing.T) {
 	}
 }
 
-// TestChainTamperedRefused changes the call or a hash of one entry of a
+// TestFunctionalChainTamperedRefused changes the call or a hash of one entry of a
 // counter log. Node B refuses the entry whether the change keeps the old
 // signature or is signed again by the publisher, whose state hashes the
 // replay then contradicts, and refuses a log signed by another key.
-func TestChainTamperedRefused(t *testing.T) {
+func TestFunctionalChainTamperedRefused(t *testing.T) {
 	spec := chainSpecDefault()
 	publicKey, secretKey := cipher.GenerateKeyPair()
 	chainTestCompile(t, spec, "counter.cx")
@@ -355,10 +355,10 @@ func chainTestApplyRefusal(t *testing.T, spec chain.Spec, state []byte, text str
 	return problem
 }
 
-// TestChainStepLimit stops a call that never ends at the step limit with
+// TestFunctionalChainStepLimit stops a call that never ends at the step limit with
 // the state unchanged, and the next call works. A call that takes exactly
 // the limit passes, and one step less refuses it.
-func TestChainStepLimit(t *testing.T) {
+func TestFunctionalChainStepLimit(t *testing.T) {
 	spec := chainSpecDefault()
 	step, _ := chainTestGenesis(t, spec, "loop.cx")
 	before := append([]byte(nil), step.StepState...)
@@ -384,8 +384,8 @@ func TestChainStepLimit(t *testing.T) {
 	}
 }
 
-// TestChainStepLimitGenesis stops a genesis that never ends.
-func TestChainStepLimitGenesis(t *testing.T) {
+// TestFunctionalChainStepLimitGenesis stops a genesis that never ends.
+func TestFunctionalChainStepLimitGenesis(t *testing.T) {
 	spec := chainSpecDefault()
 	spec.SpecStepLimit = 1000
 	initProgram()
@@ -401,7 +401,7 @@ func TestChainStepLimitGenesis(t *testing.T) {
 // chainTestStepCounts are the steps of genesis and the calls of each
 // example, the same on every host. Only genesis of genetic.cx is here, as its
 // calls draw from rand seeded with the state hash, which a compile in this
-// process changes (TestChainGeneticSeeded). check-chain-386.sh and
+// process changes (TestFunctionalChainGeneticSeeded). check-chain-386.sh and
 // check-chain-wasm.sh compare every count of cx with cx386 and cx.wasm.
 var chainTestStepCounts = map[string][]uint64{
 	"counter.cx":  {0, 2, 2, 2, 2},
@@ -410,8 +410,8 @@ var chainTestStepCounts = map[string][]uint64{
 	"contract.cx": {22, 1, 1, 29},
 }
 
-// TestChainStepCounts publishes each example and checks its step counts.
-func TestChainStepCounts(t *testing.T) {
+// TestFunctionalChainStepCounts publishes each example and checks its step counts.
+func TestFunctionalChainStepCounts(t *testing.T) {
 	spec := chainSpecDefault()
 	_, secretKey := cipher.GenerateKeyPair()
 	for name, want := range chainTestStepCounts {
@@ -432,9 +432,9 @@ func TestChainStepCounts(t *testing.T) {
 	}
 }
 
-// TestChainRecursionRefused refuses at genesis a program with a cycle of
+// TestFunctionalChainRecursionRefused refuses at genesis a program with a cycle of
 // calls, direct or mutual, and names the cycle.
-func TestChainRecursionRefused(t *testing.T) {
+func TestFunctionalChainRecursionRefused(t *testing.T) {
 	spec := chainSpecDefault()
 	for _, test := range []struct {
 		source string
@@ -456,19 +456,19 @@ func TestChainRecursionRefused(t *testing.T) {
 	}
 }
 
-// TestChainLogFormatOld refuses a log of format 1, written before step
+// TestFunctionalChainLogFormatOld refuses a log of format 1, written before step
 // counts, with a message that says so.
-func TestChainLogFormatOld(t *testing.T) {
+func TestFunctionalChainLogFormatOld(t *testing.T) {
 	old := "# CX chain log, see docs/Chain.md\n[entries] sequence previous-hash state-hash signature call\n"
 	if _, problem := chain.LogRead([]byte(old)); problem == nil || !strings.Contains(string(problem.RefusalDescriptionText), "format 1") {
 		t.Fatalf("a log of format 1: %v", problem)
 	}
 }
 
-// TestChainFloatRefused refuses at genesis every use of f32 and f64 in a spec
+// TestFunctionalChainFloatRefused refuses at genesis every use of f32 and f64 in a spec
 // of version 2 (decision D194), and runs the same programs in a spec of
 // version 1, which refused only the float functions that depend on the host.
-func TestChainFloatRefused(t *testing.T) {
+func TestFunctionalChainFloatRefused(t *testing.T) {
 	spec := chainSpecDefault()
 	specVersion1 := spec
 	specVersion1.SpecVersion = chain.SpecVersionFloatHostDependentRefused
@@ -512,10 +512,10 @@ func TestChainFloatRefused(t *testing.T) {
 // and public key that cx chain publish wrote before spec version 2.
 const chainTestSpecVersion1 = "testdata/chain-spec-version-1"
 
-// TestChainSpecVersion1LogReplay replays the log of a spec of version 1 and
+// TestFunctionalChainSpecVersion1LogReplay replays the log of a spec of version 1 and
 // must reach every hash and step count it holds. The state holds the language
 // version, so the log is republished after a change of the language version.
-func TestChainSpecVersion1LogReplay(t *testing.T) {
+func TestFunctionalChainSpecVersion1LogReplay(t *testing.T) {
 	specText, err := os.ReadFile(filepath.Join(chainTestSpecVersion1, "spec.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -593,9 +593,9 @@ func main() {
 }
 `
 
-// TestChainConstants runs a program with consts through genesis and two
+// TestFunctionalChainConstants runs a program with consts through genesis and two
 // calls, twice, and gets the same hashes, as consts are no floats.
-func TestChainConstants(t *testing.T) {
+func TestFunctionalChainConstants(t *testing.T) {
 	spec := chainSpecDefault()
 	var first [3][32]byte
 	for run := 0; run < 2; run++ {

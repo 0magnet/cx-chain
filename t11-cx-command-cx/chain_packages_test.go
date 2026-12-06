@@ -91,9 +91,9 @@ func chainTestBankPublish(t *testing.T, spec chain.Spec, paths []ast.CXSourceFil
 	return steps, entries, printed
 }
 
-// TestChainSourcesCanonical names the files of one directory by their base
+// TestFunctionalChainSourcesCanonical names the files of one directory by their base
 // names, as before, and the files of a tree by their paths in it.
-func TestChainSourcesCanonical(t *testing.T) {
+func TestFunctionalChainSourcesCanonical(t *testing.T) {
 	root := t.TempDir()
 	cases := []struct {
 		paths []string
@@ -129,10 +129,10 @@ func TestChainSourcesCanonical(t *testing.T) {
 	}
 }
 
-// TestChainPackages publishes the bank example, whose state is the globals
+// TestFunctionalChainPackages publishes the bank example, whose state is the globals
 // of three packages and whose calls go to each of them, and replays it from
 // a copy at another path with the files given in another order.
-func TestChainPackages(t *testing.T) {
+func TestFunctionalChainPackages(t *testing.T) {
 	spec := chainSpecDefault()
 	publicKey, secretKey := cipher.GenerateKeyPair()
 	published, entries, printed := chainTestBankPublish(t, spec, chainTestBankCopy(t, t.TempDir(), []int{0, 1, 2}), secretKey)
@@ -171,10 +171,10 @@ func TestChainPackages(t *testing.T) {
 	}
 }
 
-// TestChainPackagesTamperedRefused changes the call of one entry of the
+// TestFunctionalChainPackagesTamperedRefused changes the call of one entry of the
 // bank log, to another package and to other arguments, and the replay
 // refuses that entry.
-func TestChainPackagesTamperedRefused(t *testing.T) {
+func TestFunctionalChainPackagesTamperedRefused(t *testing.T) {
 	spec := chainSpecDefault()
 	publicKey, secretKey := cipher.GenerateKeyPair()
 	paths := chainTestBankCopy(t, t.TempDir(), []int{0, 1, 2})
@@ -202,10 +202,10 @@ func TestChainPackagesTamperedRefused(t *testing.T) {
 	}
 }
 
-// TestChainCallsListed refuses a call to a function the [calls] section
+// TestFunctionalChainCallsListed refuses a call to a function the [calls] section
 // of the spec does not list, and runs the ones it lists, by name or by
 // package.*. A call without a package is a call of main.
-func TestChainCallsListed(t *testing.T) {
+func TestFunctionalChainCallsListed(t *testing.T) {
 	spec := chainSpecDefault()
 	spec.SpecCalls = []chain.SpecCallPatternText{"token.*", "main.status"}
 	paths := chainTestBankCopy(t, t.TempDir(), []int{0, 1, 2})
@@ -237,11 +237,11 @@ func TestChainCallsListed(t *testing.T) {
 	}
 }
 
-// TestChainPackagesStepLimit counts the steps a call takes in the functions
+// TestFunctionalChainPackagesStepLimit counts the steps a call takes in the functions
 // of other packages it calls. token.airdrop calls ledger.credit once per
 // round, so each round costs more steps than ledger.credit, and the call
 // reaches the step limit of a spec with one step too few.
-func TestChainPackagesStepLimit(t *testing.T) {
+func TestFunctionalChainPackagesStepLimit(t *testing.T) {
 	spec := chainSpecDefault()
 	if err := chainTestCompilePaths(t, spec, chainTestBankCopy(t, t.TempDir(), []int{0, 1, 2})); err != nil {
 		t.Fatal(err)
@@ -269,10 +269,10 @@ func TestChainPackagesStepLimit(t *testing.T) {
 	}
 }
 
-// TestChainImportFromSourcesOnly refuses a chain program that imports a
+// TestFunctionalChainImportFromSourcesOnly refuses a chain program that imports a
 // package whose files it does not give, which a run outside a chain would
 // look for under CXPATH of the host.
-func TestChainImportFromSourcesOnly(t *testing.T) {
+func TestFunctionalChainImportFromSourcesOnly(t *testing.T) {
 	paths := chainTestBankCopy(t, t.TempDir(), []int{0, 2})
 	var err error
 	captureStdout(t, func() { err = chainTestCompilePaths(t, chainSpecDefault(), paths) })

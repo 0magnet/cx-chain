@@ -36,7 +36,7 @@ func modeRefusal(prgrm *ast.CXProgram, spec Spec) *Refusal {
 			continue
 		}
 		code := fn.Opcode
-		row, found := opcodetable.OpcodeLifecycleLiveByNumber(code)
+		row, found := opcodetable.OpcodeLifecycleLiveByCode(code)
 		operationName := row.BuiltinName
 		if !found {
 			operationName = "a deprecated opcode"

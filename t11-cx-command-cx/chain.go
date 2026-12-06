@@ -147,8 +147,8 @@ func chainSpecDefault() chain.Spec {
 		SpecVersion:         chain.SpecVersionCurrent,
 		SpecLanguageVersion: opcodetable.LanguageVersionCurrent,
 		SpecHeapInitial:     opcodetable.HeapSizeInit,
-		SpecHeapMax:         opcodetable.MaxHeapSize,
-		SpecStackSize:       opcodetable.StackSize,
+		SpecHeapMax:         opcodetable.HeapSizeMaxBytes,
+		SpecStackSize:       opcodetable.StackSizeBytes,
 		SpecStepLimit:       chain.SpecStepLimitDefault,
 	}
 }

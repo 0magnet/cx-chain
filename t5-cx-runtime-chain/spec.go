@@ -208,6 +208,6 @@ func SpecCheck(spec Spec) *Refusal {
 // program is made or loaded.
 func SpecMemoryApply(spec Spec) {
 	opcodetable.HeapSizeInit = spec.SpecHeapInitial
-	opcodetable.MaxHeapSize = spec.SpecHeapMax
-	opcodetable.StackSize = spec.SpecStackSize
+	opcodetable.HeapSizeMaxBytes = spec.SpecHeapMax
+	opcodetable.StackSizeBytes = spec.SpecStackSize
 }

@@ -98,9 +98,9 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 			options.chainOptionsRest = append(options.chainOptionsRest, arg)
 			continue
 		}
-		name, value, valueGiven := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		flagName, flagValueText, valueGiven := strings.Cut(strings.TrimLeft(arg, "-"), "=")
 		var target *string
-		switch name {
+		switch flagName {
 		case "h", "help":
 			options.chainOptionsHelp = true
 			continue
@@ -129,10 +129,10 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 				return options, fmt.Sprintf("flag %s needs a value", arg)
 			}
 			index++
-			value = args[index]
+			flagValueText = args[index]
 		}
-		*target = value
-		if name == "call" {
+		*target = flagValueText
+		if flagName == "call" {
 			options.chainOptionsRest = append(options.chainOptionsRest, args[index+1:]...)
 			break
 		}
@@ -376,8 +376,8 @@ func chainStepsPrint(steps []chain.Step) {
 	}
 }
 
-func chainFail[ProblemText ~string](message ProblemText) int {
-	fmt.Fprintf(os.Stderr, "cx chain: %s\n", message)
+func chainFail[ProblemText ~string](failureText ProblemText) int {
+	fmt.Fprintf(os.Stderr, "cx chain: %s\n", failureText)
 	return valuetypes.CXCompilationError
 }
 

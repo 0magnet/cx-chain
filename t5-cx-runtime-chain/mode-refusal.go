@@ -36,6 +36,9 @@ func modeRefusal(prgrm *ast.CXProgram, spec Spec) *Refusal {
 			continue
 		}
 		code := fn.Opcode
+		if function := ast.ExtensionFunctionOf(code); function != nil {
+			return refusalNew(RefusalCodeOperation, "a chain program cannot call the registered function %s", function.ExtensionFunctionName)
+		}
 		row, found := opcodetable.OpcodeLifecycleLiveByCode(code)
 		operationName := row.BuiltinName
 		if !found {

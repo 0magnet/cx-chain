@@ -245,14 +245,14 @@ func chainCallsRead(path string) ([]chain.Call, string) {
 		return nil, err.Error()
 	}
 	var calls []chain.Call
-	for number, line := range strings.Split(string(content), "\n") {
+	for lineIndex, line := range strings.Split(string(content), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		call, problem := chain.CallParse(chain.CallLineText(line))
 		if problem != nil {
-			return nil, fmt.Sprintf("%s:%d: %s", path, number+1, problem.RefusalDescriptionText)
+			return nil, fmt.Sprintf("%s:%d: %s", path, lineIndex+1, problem.RefusalDescriptionText)
 		}
 		calls = append(calls, call)
 	}

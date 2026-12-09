@@ -13,7 +13,6 @@ import (
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
-	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
 	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
 )
@@ -268,7 +267,7 @@ func chainCompile(sources []string) int {
 	if len(sources) == 0 {
 		return chainFail("the source files of the program are missing")
 	}
-	compileOptions, cxArgs, sourceCode, fileNames, start := runStart(sources)
+	compileOptions, cxArgs, sourceCode, sourceFiles, start := runStart(sources)
 	if !start {
 		return valuetypes.CXCompilationError
 	}
@@ -276,15 +275,12 @@ func chainCompile(sources []string) int {
 		return chainFail("a chain program takes no program arguments")
 	}
 	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetChain = true
-	sourcePaths := make([]ast.CXSourceFilePathText, len(fileNames))
-	for index, fileName := range fileNames {
-		sourcePaths[index] = ast.CXSourceFilePathText(fileName)
-	}
-	canonical, err := chain.SourcesCanonical(sourcePaths)
+	canonical, err := chain.SourcesCanonical(sourceFiles)
 	if err != nil {
 		return chainFail(err.Error())
 	}
 	files := slices.Clone(sourceCode)
+	fileNames := make([]string, len(canonical))
 	for index, source := range canonical {
 		fileNames[index], sourceCode[index] = string(source.SourceName), files[source.SourceIndex]
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/skycoin/skycoin/src/cipher"
 
+	"github.com/skycoin/skycoin-cx/t0-cx-runtime-hostpath"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
 	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
@@ -21,9 +22,9 @@ var chainTestBank = []string{"main.cx", "ledger/ledger.cx", "token/token.cx"}
 
 // chainTestBankCopy copies the files of the bank example below dir and
 // returns their paths in the order of order.
-func chainTestBankCopy(t *testing.T, dir string, order []int) []ast.CXSourceFilePathText {
+func chainTestBankCopy(t *testing.T, dir string, order []int) []hostpath.SourceFile {
 	t.Helper()
-	var paths []ast.CXSourceFilePathText
+	var paths []hostpath.SourceFile
 	for _, index := range order {
 		source, err := os.ReadFile(filepath.Join(chainTestExamples, "bank", chainTestBank[index]))
 		if err != nil {
@@ -36,14 +37,14 @@ func chainTestBankCopy(t *testing.T, dir string, order []int) []ast.CXSourceFile
 		if err := os.WriteFile(path, source, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		paths = append(paths, ast.CXSourceFilePathText(path))
+		paths = append(paths, chainTestSourceFile(t, path))
 	}
 	return paths
 }
 
 // chainTestCompilePaths compiles the source files at paths in chain mode,
 // named and ordered as chainCompile names and orders them.
-func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []ast.CXSourceFilePathText) error {
+func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []hostpath.SourceFile) error {
 	t.Helper()
 	canonical, err := chain.SourcesCanonical(paths)
 	if err != nil {
@@ -52,7 +53,7 @@ func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []ast.CXSourceFi
 	names := make([]string, len(canonical))
 	sources := make([]string, len(canonical))
 	for index, source := range canonical {
-		content, err := os.ReadFile(string(source.SourcePath))
+		content, err := os.ReadFile(source.SourcePath.Text())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +75,7 @@ func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []ast.CXSourceFi
 
 // chainTestBankPublish compiles the bank example from paths and publishes
 // its calls, returning the steps, the entries and what the calls printed.
-func chainTestBankPublish(t *testing.T, spec chain.Spec, paths []ast.CXSourceFilePathText, secretKey cipher.SecKey) ([]chain.Step, []chain.LogEntry, string) {
+func chainTestBankPublish(t *testing.T, spec chain.Spec, paths []hostpath.SourceFile, secretKey cipher.SecKey) ([]chain.Step, []chain.LogEntry, string) {
 	t.Helper()
 	if err := chainTestCompilePaths(t, spec, paths); err != nil {
 		t.Fatal(err)
@@ -105,9 +106,9 @@ func TestFunctionalChainSourcesCanonical(t *testing.T) {
 		{[]string{"a/x/one.cx", "a/y/one.cx"}, []ast.CXSourceFilePathText{"x/one.cx", "y/one.cx"}},
 	}
 	for _, test := range cases {
-		var paths []ast.CXSourceFilePathText
+		var paths []hostpath.SourceFile
 		for _, path := range test.paths {
-			paths = append(paths, ast.CXSourceFilePathText(filepath.Join(root, filepath.FromSlash(path))))
+			paths = append(paths, chainTestSourceFile(t, filepath.Join(root, filepath.FromSlash(path))))
 		}
 		canonical, err := chain.SourcesCanonical(paths)
 		if err != nil {
@@ -117,14 +118,14 @@ func TestFunctionalChainSourcesCanonical(t *testing.T) {
 		for _, source := range canonical {
 			names = append(names, source.SourceName)
 			if source.SourcePath != paths[source.SourceIndex] {
-				t.Errorf("%s has index %d of %v", source.SourcePath, source.SourceIndex, paths)
+				t.Errorf("%s has index %d of %v", source.SourcePath.Text(), source.SourceIndex, paths)
 			}
 		}
 		if !slices.Equal(names, test.want) {
 			t.Errorf("%v named %v, want %v", test.paths, names, test.want)
 		}
 	}
-	if _, err := chain.SourcesCanonical([]ast.CXSourceFilePathText{ast.CXSourceFilePathText(filepath.Join(root, "a.cx")), ast.CXSourceFilePathText(filepath.Join(root, "a.cx"))}); err == nil {
+	if _, err := chain.SourcesCanonical([]hostpath.SourceFile{chainTestSourceFile(t, filepath.Join(root, "a.cx")), chainTestSourceFile(t, filepath.Join(root, "a.cx"))}); err == nil {
 		t.Error("a file given twice was not refused")
 	}
 }
@@ -279,4 +280,14 @@ func TestFunctionalChainImportFromSourcesOnly(t *testing.T) {
 	if err == nil {
 		t.Fatal("main and token compiled without the files of ledger")
 	}
+}
+
+// chainTestSourceFile is pathText as a host source file path.
+func chainTestSourceFile(t *testing.T, pathText string) hostpath.SourceFile {
+	t.Helper()
+	sourceFile, err := hostpath.SourceFileNew(pathText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sourceFile
 }

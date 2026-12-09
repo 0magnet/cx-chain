@@ -23,10 +23,11 @@ var modeOperationsHostDependent = map[opcodetable.CXBuiltinName]bool{
 // program uses no system library, nothing of sys/os such as sys/time, no
 // graphics and no float function that depends on the host. The checks run
 // once on the program, as the loader checks libraries (decision D119). From
-// spec version 2 no f32 or f64 is allowed at all (decision D194).
+// spec version 2 no f32 or f64 is allowed at all (decision D194). The random
+// library is allowed, as modeRandomSeed seeds it from the state.
 func modeRefusal(prgrm *ast.CXProgram, spec Spec) *Refusal {
 	for library, used := range prgrm.ProgramLibrariesUsed {
-		if used {
+		if used && library != opcodetable.LibraryCodeRandom {
 			return refusalNew(RefusalCodeOperation, "a chain program cannot call the library %s", opcodetable.LibraryNameOf(library))
 		}
 	}
@@ -45,6 +46,7 @@ func modeRefusal(prgrm *ast.CXProgram, spec Spec) *Refusal {
 			operationName = "a deprecated opcode"
 		}
 		switch group := opcodetable.OpcodeSignatureOf(code).OpcodeSignatureGroup; {
+		case opcodetable.OpcodeLibraryOf(code) == opcodetable.LibraryCodeRandom:
 		case opcodetable.OpcodeLibraryOf(code) != 0:
 			return refusalNew(RefusalCodeOperation, "a chain program cannot call %s of the library %s", operationName, opcodetable.LibraryNameOf(opcodetable.OpcodeLibraryOf(code)))
 		case group != opcodetable.OpcodeGroupCore && group != opcodetable.OpcodeGroupRegexp:
@@ -60,10 +62,12 @@ func modeRefusal(prgrm *ast.CXProgram, spec Spec) *Refusal {
 }
 
 // modeLibrariesClear enables no library for prgrm, so the image does not
-// depend on the flags of cx.
+// depend on the flags of cx. The seeded random library is not a host use,
+// so it is not marked either, which keeps the state hashes of chains (#822).
 func modeLibrariesClear(prgrm *ast.CXProgram) {
 	prgrm.ProgramLibrariesEnabled = [opcodetable.LibraryCount]bool{}
 	prgrm.ProgramOperationsEnabled = opcodetable.OpcodeSet{}
+	prgrm.ProgramLibrariesUsed[opcodetable.LibraryCodeRandom] = false
 }
 
 // modeRandomSeed makes the rand opcodes of prgrm draw from ChaCha8 seeded

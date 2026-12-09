@@ -42,7 +42,7 @@ type chainOptions struct {
 	chainOptionsSpec      hostpath.ChainFile
 	chainOptionsState     hostpath.ChainFile
 	chainOptionsOutput    hostpath.ChainFile
-	chainOptionsCall      string
+	chainOptionsCall      chain.CallFunctionReferenceText
 	chainOptionsCalls     hostpath.ChainFile
 	chainOptionsLog       hostpath.ChainFile
 	chainOptionsPublicKey string
@@ -114,7 +114,6 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 		case "o", "output":
 			fileTarget = &options.chainOptionsOutput
 		case "call":
-			target = &options.chainOptionsCall
 		case "calls":
 			fileTarget = &options.chainOptionsCalls
 		case "log":
@@ -142,11 +141,12 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 			*fileTarget = chainFile
 			continue
 		}
-		*target = flagValueText
 		if flagName == "call" {
+			options.chainOptionsCall = chain.CallFunctionReferenceText(flagValueText)
 			options.chainOptionsRest = append(options.chainOptionsRest, args[index+1:]...)
 			break
 		}
+		*target = flagValueText
 	}
 	return options, ""
 }
@@ -216,7 +216,7 @@ func chainApplyRun(options chainOptions) int {
 	if _, _, _, _, start := runStart(nil); !start {
 		return valuetypes.CXSuccess
 	}
-	call := chain.Call{CallFunction: chain.CallFunctionReferenceText(options.chainOptionsCall)}
+	call := chain.Call{CallFunction: options.chainOptionsCall}
 	for _, argument := range options.chainOptionsRest {
 		call.CallArguments = append(call.CallArguments, chain.CallArgumentText(argument))
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/skycoin/skycoin/src/cipher"
 
+	"github.com/skycoin/skycoin-cx/t0-cx-runtime-hostpath"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
 	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
 )
@@ -239,7 +240,11 @@ func chainTestCompile(t *testing.T, spec chain.Spec, name string) {
 // chainTestCalls reads the calls file of the chain example name.
 func chainTestCalls(t *testing.T, name string) []chain.Call {
 	t.Helper()
-	calls, problem := chainCallsRead(filepath.Join(chainTestExamples, strings.TrimSuffix(name, ".cx")+".calls"))
+	callsFile, err := hostpath.ChainFileNew(filepath.Join(chainTestExamples, strings.TrimSuffix(name, ".cx")+".calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, problem := chainCallsRead(callsFile)
 	if problem != "" {
 		t.Fatal(problem)
 	}

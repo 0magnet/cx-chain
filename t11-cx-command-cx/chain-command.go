@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
+	"github.com/skycoin/skycoin-cx/t0-cx-runtime-hostpath"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
@@ -33,18 +34,19 @@ const chainLogOutputDefault = "chain.cxlog"
 // entry of the log.
 const chainExitRefused = 64
 
-// chainOptions holds the flags of cx chain. chainOptionsRest are the
-// arguments that are not its flags: the sources of genesis, or the call
-// arguments of apply after --call.
+// chainOptions holds the flags of cx chain, each file flag a host path
+// checked when it is parsed. chainOptionsRest are the arguments that are
+// not its flags: the sources of genesis, or the call arguments of apply
+// after --call.
 type chainOptions struct {
-	chainOptionsSpec      string
-	chainOptionsState     string
-	chainOptionsOutput    string
+	chainOptionsSpec      hostpath.ChainFile
+	chainOptionsState     hostpath.ChainFile
+	chainOptionsOutput    hostpath.ChainFile
 	chainOptionsCall      string
-	chainOptionsCalls     string
-	chainOptionsLog       string
+	chainOptionsCalls     hostpath.ChainFile
+	chainOptionsLog       hostpath.ChainFile
 	chainOptionsPublicKey string
-	chainOptionsSecretKey string
+	chainOptionsSecretKey hostpath.ChainFile
 	chainOptionsHelp      bool
 	chainOptionsRest      []string
 }
@@ -100,26 +102,27 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 		}
 		flagName, flagValueText, valueGiven := strings.Cut(strings.TrimLeft(arg, "-"), "=")
 		var target *string
+		var fileTarget *hostpath.ChainFile
 		switch flagName {
 		case "h", "help":
 			options.chainOptionsHelp = true
 			continue
 		case "spec":
-			target = &options.chainOptionsSpec
+			fileTarget = &options.chainOptionsSpec
 		case "state":
-			target = &options.chainOptionsState
+			fileTarget = &options.chainOptionsState
 		case "o", "output":
-			target = &options.chainOptionsOutput
+			fileTarget = &options.chainOptionsOutput
 		case "call":
 			target = &options.chainOptionsCall
 		case "calls":
-			target = &options.chainOptionsCalls
+			fileTarget = &options.chainOptionsCalls
 		case "log":
-			target = &options.chainOptionsLog
+			fileTarget = &options.chainOptionsLog
 		case "public-key":
 			target = &options.chainOptionsPublicKey
 		case "secret-key":
-			target = &options.chainOptionsSecretKey
+			fileTarget = &options.chainOptionsSecretKey
 		default:
 			options.chainOptionsRest = append(options.chainOptionsRest, arg)
 			continue
@@ -130,6 +133,14 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 			}
 			index++
 			flagValueText = args[index]
+		}
+		if fileTarget != nil {
+			chainFile, err := hostpath.ChainFileNew(flagValueText)
+			if err != nil {
+				return options, fmt.Sprintf("flag %s: %v", strings.TrimSuffix(arg, "="+flagValueText), err)
+			}
+			*fileTarget = chainFile
+			continue
 		}
 		*target = flagValueText
 		if flagName == "call" {
@@ -156,10 +167,10 @@ func chainSpecDefault() chain.Spec {
 // chainSpecLoad reads the spec file options names and sets the memory sizes
 // of the run from it.
 func chainSpecLoad(options chainOptions) (chain.Spec, string) {
-	if options.chainOptionsSpec == "" {
+	if options.chainOptionsSpec.Text() == "" {
 		return chain.Spec{}, "--spec is missing, cx chain spec prints one"
 	}
-	content, err := os.ReadFile(options.chainOptionsSpec)
+	content, err := os.ReadFile(options.chainOptionsSpec.Text())
 	if err != nil {
 		return chain.Spec{}, err.Error()
 	}
@@ -195,10 +206,10 @@ func chainApplyRun(options chainOptions) int {
 	if problem != "" {
 		return chainFail(problem)
 	}
-	if options.chainOptionsState == "" || options.chainOptionsCall == "" {
+	if options.chainOptionsState.Text() == "" || options.chainOptionsCall == "" {
 		return chainFail("apply needs --state and --call")
 	}
-	state, err := os.ReadFile(options.chainOptionsState)
+	state, err := os.ReadFile(options.chainOptionsState.Text())
 	if err != nil {
 		return chainFail(err.Error())
 	}
@@ -213,16 +224,18 @@ func chainApplyRun(options chainOptions) int {
 	if chainProblem != nil {
 		return chainFail(chainProblem.RefusalDescriptionText)
 	}
-	return chainStepWrite(options, options.chainOptionsState, step)
+	return chainStepWrite(options, options.chainOptionsState.Text(), step)
 }
 
-// chainStepWrite writes the state of step to -o, or to output without it,
-// and prints its hash.
-func chainStepWrite(options chainOptions, output string, step chain.Step) int {
-	if options.chainOptionsOutput != "" {
-		output = options.chainOptionsOutput
+// chainStepWrite writes the state of step to -o, or without it to
+// outputDefaultText, the --state of apply or chainStateOutputDefault, and
+// prints its hash.
+func chainStepWrite(options chainOptions, outputDefaultText string, step chain.Step) int {
+	outputText := outputDefaultText
+	if options.chainOptionsOutput.Text() != "" {
+		outputText = options.chainOptionsOutput.Text()
 	}
-	if err := os.WriteFile(output, step.StepState, 0o644); err != nil {
+	if err := os.WriteFile(outputText, step.StepState, 0o644); err != nil {
 		return chainFail(err.Error())
 	}
 	fmt.Println(hex.EncodeToString(step.StepHash[:]))
@@ -239,8 +252,8 @@ func chainKeyRun() int {
 
 // chainCallsRead reads a file of calls, one per line in the form
 // chain.CallText writes. Blank lines and lines starting with # are skipped.
-func chainCallsRead(path string) ([]chain.Call, string) {
-	content, err := os.ReadFile(path)
+func chainCallsRead(callsFile hostpath.ChainFile) ([]chain.Call, string) {
+	content, err := os.ReadFile(callsFile.Text())
 	if err != nil {
 		return nil, err.Error()
 	}
@@ -252,7 +265,7 @@ func chainCallsRead(path string) ([]chain.Call, string) {
 		}
 		call, problem := chain.CallParse(chain.CallLineText(line))
 		if problem != nil {
-			return nil, fmt.Sprintf("%s:%d: %s", path, lineIndex+1, problem.RefusalDescriptionText)
+			return nil, fmt.Sprintf("%s:%d: %s", callsFile.Text(), lineIndex+1, problem.RefusalDescriptionText)
 		}
 		calls = append(calls, call)
 	}
@@ -298,14 +311,14 @@ func chainPublishRun(options chainOptions) int {
 	if problem != "" {
 		return chainFail(problem)
 	}
-	if options.chainOptionsCalls == "" || options.chainOptionsSecretKey == "" {
+	if options.chainOptionsCalls.Text() == "" || options.chainOptionsSecretKey.Text() == "" {
 		return chainFail("publish needs --calls and --secret-key")
 	}
 	calls, problem := chainCallsRead(options.chainOptionsCalls)
 	if problem != "" {
 		return chainFail(problem)
 	}
-	secretKeyText, err := os.ReadFile(options.chainOptionsSecretKey)
+	secretKeyText, err := os.ReadFile(options.chainOptionsSecretKey.Text())
 	if err != nil {
 		return chainFail(err.Error())
 	}
@@ -320,11 +333,11 @@ func chainPublishRun(options chainOptions) int {
 	if chainProblem != nil {
 		return chainFail(chainProblem.RefusalDescriptionText)
 	}
-	output := options.chainOptionsOutput
-	if output == "" {
-		output = chainLogOutputDefault
+	outputText := options.chainOptionsOutput.Text()
+	if outputText == "" {
+		outputText = chainLogOutputDefault
 	}
-	if err := os.WriteFile(output, chain.LogWrite(entries), 0o644); err != nil {
+	if err := os.WriteFile(outputText, chain.LogWrite(entries), 0o644); err != nil {
 		return chainFail(err.Error())
 	}
 	chainStepsPrint(steps)
@@ -338,14 +351,14 @@ func chainReplayRun(options chainOptions) int {
 	if problem != "" {
 		return chainFail(problem)
 	}
-	if options.chainOptionsLog == "" || options.chainOptionsPublicKey == "" {
+	if options.chainOptionsLog.Text() == "" || options.chainOptionsPublicKey == "" {
 		return chainFail("replay needs --log and --public-key")
 	}
 	publicKey, err := cipher.PubKeyFromHex(options.chainOptionsPublicKey)
 	if err != nil {
 		return chainFail("--public-key: " + err.Error())
 	}
-	content, err := os.ReadFile(options.chainOptionsLog)
+	content, err := os.ReadFile(options.chainOptionsLog.Text())
 	if err != nil {
 		return chainFail(err.Error())
 	}

@@ -50,14 +50,14 @@ func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []hostpath.Sourc
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := make([]string, len(canonical))
+	names := make([]ast.CXSourceFilePathText, len(canonical))
 	sources := make([]string, len(canonical))
 	for index, source := range canonical {
 		content, err := os.ReadFile(source.SourcePath.Text())
 		if err != nil {
 			t.Fatal(err)
 		}
-		names[index], sources[index] = string(source.SourceName), string(content)
+		names[index], sources[index] = source.SourceName, string(content)
 	}
 	initProgram()
 	chain.SpecMemoryApply(spec)

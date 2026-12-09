@@ -13,6 +13,7 @@ import (
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
+	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
 	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
 )
@@ -280,9 +281,9 @@ func chainCompile(sources []string) int {
 		return chainFail(err.Error())
 	}
 	files := slices.Clone(sourceCode)
-	fileNames := make([]string, len(canonical))
+	fileNames := make([]ast.CXSourceFilePathText, len(canonical))
 	for index, source := range canonical {
-		fileNames[index], sourceCode[index] = string(source.SourceName), files[source.SourceIndex]
+		fileNames[index], sourceCode[index] = source.SourceName, files[source.SourceIndex]
 	}
 	if !parseProgram(compileOptions, fileNames, sourceCode) {
 		return valuetypes.CXCompilationError

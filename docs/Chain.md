@@ -102,9 +102,10 @@ the same next state on every host, native or js/wasm, 32 or 64 bit.
   image does not depend on them.
 - A compile-time `#if` may not read `cx.OS`, `cx.ARCH` or `cx.Executor`,
   even in a branch not taken, since they depend on the host. `cx-chain`
-  compiles with `cx.ChainMode` true and `cx.LibraryEnabled` false for every
-  library, so the branch kept depends only on the source and the language
-  version. See the Compile-time if section of the language guide.
+  compiles with `CompileTargetHostIndependent` set, so `cx.HostIndependent`
+  is true and `cx.LibraryEnabled` false for every library, and the branch
+  kept depends only on the source and the language version. See the
+  Compile-time if section of the language guide of skycoin-cx.
 - Only the old loop runs a chain, as vm has no heap.
 - A program with a cycle of calls is refused at genesis and at every apply,
   with `RefusalCodeRecursion` and a message naming the cycle, such as
@@ -164,7 +165,8 @@ name. The compiled program stores the names, so the same tree at another
 path, or its files given in another order, gives the same program hash and
 states. The files of one directory keep their base names. A chain program
 imports only packages whose files it gives, and an import that would be
-read from `CXPATH` of the host is a compile error.
+read from `CXPATH` of the host is a compile error, as cx-chain sets
+`CompileTargetSourcesClosed`.
 
 A call names `package.function`, and a function of `main` may be named
 alone, so `status` is `main.status`. Its arguments are text, read as the type of

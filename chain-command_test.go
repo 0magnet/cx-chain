@@ -241,7 +241,7 @@ func chainTestCompile(t *testing.T, spec chain.Spec, name string) {
 // chainTestCalls reads the calls file of the chain example name.
 func chainTestCalls(t *testing.T, name string) []chain.Call {
 	t.Helper()
-	callsFile, err := hostpath.ChainFileNew(filepath.Join(chainTestExamples, strings.TrimSuffix(name, ".cx")+".calls"))
+	callsFile, err := hostpath.PathFileNew(filepath.Join(chainTestExamples, strings.TrimSuffix(name, ".cx")+".calls"))
 	if err != nil {
 		t.Fatal(err)
 	}

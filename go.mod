@@ -4,8 +4,8 @@ go 1.27.4
 
 require (
 	github.com/skycoin/skycoin v0.28.9-0.20261202205804-946a7d56e0a5
-	github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261211140404-3996afd8c211
-	github.com/skycoin/skycoin-cx/t0-cx-library-driver v0.0.0-20261211071825-58410d06deb1
+	github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261211143647-de46dae70142
+	github.com/skycoin/skycoin-cx/t0-cx-library-driver v0.0.0-20261211143647-de46dae70142
 )
 
 require (

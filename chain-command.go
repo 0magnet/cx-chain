@@ -41,14 +41,14 @@ const chainExitRefused = 64
 // not its flags: the sources of genesis, or the call arguments of apply
 // after --call.
 type chainOptions struct {
-	chainOptionsSpec      hostpath.ChainFile
-	chainOptionsState     hostpath.ChainFile
-	chainOptionsOutput    hostpath.ChainFile
+	chainOptionsSpec      hostpath.PathFile
+	chainOptionsState     hostpath.PathFile
+	chainOptionsOutput    hostpath.PathFile
 	chainOptionsCall      chain.CallFunctionReferenceText
-	chainOptionsCalls     hostpath.ChainFile
-	chainOptionsLog       hostpath.ChainFile
+	chainOptionsCalls     hostpath.PathFile
+	chainOptionsLog       hostpath.PathFile
 	chainOptionsPublicKey string
-	chainOptionsSecretKey hostpath.ChainFile
+	chainOptionsSecretKey hostpath.PathFile
 	chainOptionsHelp      bool
 	chainOptionsRest      []string
 }
@@ -108,7 +108,7 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 		}
 		flagName, flagValueText, valueGiven := strings.Cut(strings.TrimLeft(arg, "-"), "=")
 		var target *string
-		var fileTarget *hostpath.ChainFile
+		var fileTarget *hostpath.PathFile
 		switch flagName {
 		case "h", "help":
 			options.chainOptionsHelp = true
@@ -139,7 +139,7 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 			flagValueText = args[index]
 		}
 		if fileTarget != nil {
-			chainFile, err := hostpath.ChainFileNew(flagValueText)
+			chainFile, err := hostpath.PathFileNew(flagValueText)
 			if err != nil {
 				return options, fmt.Sprintf("flag %s: %v", strings.TrimSuffix(arg, "="+flagValueText), err)
 			}
@@ -255,7 +255,7 @@ func chainKeyRun() int {
 
 // chainCallsRead reads a file of calls, one per line in the form
 // chain.CallText writes. Blank lines and lines starting with # are skipped.
-func chainCallsRead(callsFile hostpath.ChainFile) ([]chain.Call, string) {
+func chainCallsRead(callsFile hostpath.PathFile) ([]chain.Call, string) {
 	content, err := os.ReadFile(callsFile.Text())
 	if err != nil {
 		return nil, err.Error()
@@ -286,6 +286,14 @@ func chainProgramPrepare() {
 	mode, _ := output.ModeByName("batch")
 	astbuild.AST.ProgramOutputMode = mode
 	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetExecutor = core.ExecutorAuto
+}
+
+// chainCompileTargetSet makes the compile of astbuild.AST the same on every
+// node: #if reads no fact of the host, no library is enabled, and every
+// import is one of the files given, never CXPATH.
+func chainCompileTargetSet() {
+	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetHostIndependent = true
+	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetSourcesClosed = true
 }
 
 // chainSourceTextsRead reads every file of sourceCode and closes it.
@@ -326,7 +334,7 @@ func chainCompile(sources []string) int {
 		return chainFail("a chain program takes no program arguments")
 	}
 	chainProgramPrepare()
-	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetChain = true
+	chainCompileTargetSet()
 	canonical, err := chain.SourcesCanonical(sourceFiles)
 	if err != nil {
 		return chainFail(err.Error())

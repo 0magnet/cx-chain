@@ -70,7 +70,7 @@ func main() {
 func compileTimeIfChainCompile(t *testing.T, source string) []string {
 	t.Helper()
 	initProgram()
-	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetChain = true
+	chainCompileTargetSet()
 	astbuild.TemporaryVariableCounter = 0
 	var problems []string
 	if err := chainSourcesCompile([]ast.CXSourceFilePathText{"main.cx"}, []string{source}); err != nil {

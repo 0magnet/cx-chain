@@ -62,7 +62,7 @@ func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []hostpath.Sourc
 	initProgram()
 	chain.SpecMemoryApply(spec)
 	astbuild.TemporaryVariableCounter = 0
-	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetChain = true
+	chainCompileTargetSet()
 	if err := chainSourcesCompile(names, sources); err != nil {
 		return err
 	}

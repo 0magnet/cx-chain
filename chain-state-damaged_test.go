@@ -1,10 +1,10 @@
-package cx
+package main
 
 import (
 	"math/rand/v2"
 	"testing"
 
-	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
+	chain "github.com/skycoin/cx-chain/cx-chain.state"
 )
 
 // chainStateDamage is one byte of a damaged state, the offset and its value.
@@ -13,7 +13,7 @@ type chainStateDamage struct {
 	value  byte
 }
 
-// chainStateDamages crashed cx chain apply with a Go panic or an assert on
+// chainStateDamages crashed cx-chain apply with a Go panic or an assert on
 // the counter state before the loader checked the references of a state.
 var chainStateDamages = [][]chainStateDamage{
 	{{806, 101}},

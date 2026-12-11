@@ -1,4 +1,4 @@
-package cx
+package main
 
 import (
 	"bytes"
@@ -14,11 +14,12 @@ import (
 
 	"github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-runtime-hostpath"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
-	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
+
+	chain "github.com/skycoin/cx-chain/cx-chain.state"
 )
 
 // chainTestExamples is the directory of the chain examples.
-const chainTestExamples = "../tests/examples/chain"
+const chainTestExamples = "cx-chain.examples"
 
 // chainTestGenesis compiles the chain example name with the memory sizes of
 // spec and runs its genesis, returning the step and what it printed.
@@ -177,7 +178,7 @@ func TestFunctionalChainCallText(t *testing.T) {
 // source seeded with the hash of the state before each step. Two replays of
 // the same calls give the same output and hashes, which the old chains did
 // not. A fresh compile in this process names its temporaries apart, so the
-// replays share one genesis, and cx chain replay checks genesis.
+// replays share one genesis, and cx-chain replay checks genesis.
 func TestFunctionalChainGeneticSeeded(t *testing.T) {
 	spec := chainSpecDefault()
 	genesis, _ := chainTestGenesis(t, spec, "genetic.cx")
@@ -253,7 +254,7 @@ func chainTestCalls(t *testing.T, name string) []chain.Call {
 
 // TestFunctionalChainTwoNodes publishes each example on node A and replays the log
 // it writes on node B, which compiles the program itself and must reach
-// the hash of every entry. make test-wasm runs node B as cx.wasm too.
+// the hash of every entry. make test-wasm runs node B as cx-chain.wasm too.
 func TestFunctionalChainTwoNodes(t *testing.T) {
 	spec := chainSpecDefault()
 	publicKey, secretKey := cipher.GenerateKeyPair()
@@ -407,7 +408,7 @@ func TestFunctionalChainStepLimitGenesis(t *testing.T) {
 // example, the same on every host. Only genesis of genetic.cx is here, as its
 // calls draw from rand seeded with the state hash, which a compile in this
 // process changes (TestFunctionalChainGeneticSeeded). check-chain-386.sh and
-// check-chain-wasm.sh compare every count of cx with cx386 and cx.wasm.
+// check-chain-wasm.sh compare every count of cx-chain with cx-chain-386 and cx-chain.wasm.
 var chainTestStepCounts = map[string][]uint64{
 	"counter.cx":  {0, 2, 2, 2, 2},
 	"genetic.cx":  {1239},
@@ -514,7 +515,7 @@ func TestFunctionalChainFloatRefused(t *testing.T) {
 }
 
 // chainTestSpecVersion1 is a spec, a program with floats, its calls, the log
-// and public key that cx chain publish wrote before spec version 2.
+// and public key that cx-chain publish wrote before spec version 2.
 const chainTestSpecVersion1 = "testdata/chain-spec-version-1"
 
 // TestFunctionalChainSpecVersion1LogReplay replays the log of a spec of version 1 and
@@ -530,7 +531,7 @@ func TestFunctionalChainSpecVersion1LogReplay(t *testing.T) {
 		t.Fatalf("the spec reads as version %d and writes back as\n%s", spec.SpecVersion, chain.SpecWrite(spec))
 	}
 	if problem != nil {
-		t.Skipf("%s, republish %s with cx chain publish", problem.RefusalDescriptionText, chainTestSpecVersion1)
+		t.Skipf("%s, republish %s with cx-chain publish", problem.RefusalDescriptionText, chainTestSpecVersion1)
 	}
 	publicKeyText, err := os.ReadFile(filepath.Join(chainTestSpecVersion1, "public_key.txt"))
 	if err != nil {

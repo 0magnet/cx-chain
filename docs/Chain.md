@@ -9,7 +9,7 @@ into the state and never ran it again on the peers.
 ## Chain spec
 
 The spec pins what is stored in the state image and so changes its hash. It
-is a file in the CX text form. `cx chain spec` prints one for this cx with the
+is a file in the CX text form. `cx-chain spec` prints one for this cx with the
 default memory sizes.
 
 ```
@@ -33,7 +33,7 @@ spec_version 2
   publisher ran, so every node of a chain uses the spec of the chain.
 - `spec_version` names the rules of chain mode, see Chain mode. A spec
   without it is version 1, so the specs and logs made before version 2
-  replay as they did. `cx chain spec` prints version 2.
+  replay as they did. `cx-chain spec` prints version 2.
 
 The pointer size is in the image as well, so a `ptr64` build cannot load the
 state of a default build.
@@ -60,7 +60,7 @@ the sha256 of the state file.
 
 The image holds every package of the program, each with its globals,
 functions and structs. A chain program can be split into packages, each in
-a directory of its own, as `tests/examples/chain/bank` is: `main.cx`,
+a directory of its own, as `cx-chain.examples/bank` is: `main.cx`,
 `ledger/ledger.cx` and `token/token.cx`. The packages sit in the image in
 the order their first file is compiled, and the globals of a package in the
 order they are declared, file by file. A chain compiles its files in a
@@ -101,7 +101,7 @@ the same next state on every host, native or js/wasm, 32 or 64 bit.
 - No library is enabled in the state, whatever the flags of cx, so the
   image does not depend on them.
 - A compile-time `#if` may not read `cx.OS`, `cx.ARCH` or `cx.Executor`,
-  even in a branch not taken, since they depend on the host. `cx chain`
+  even in a branch not taken, since they depend on the host. `cx-chain`
   compiles with `cx.ChainMode` true and `cx.LibraryEnabled` false for every
   library, so the branch kept depends only on the source and the language
   version. See the Compile-time if section of the language guide.
@@ -130,7 +130,7 @@ was, and the next call runs on it.
 
 The default of 10000000 is about 245 times the longest step of the
 examples, a `genetic.cx` call of 40799 steps, and takes about 0.8 seconds
-on the native old loop and 4 seconds on cx.wasm under Node.
+on the native old loop and 4 seconds on cx-chain.wasm under Node.
 
 | example | genesis | calls |
 |---|---|---|
@@ -146,8 +146,8 @@ burns for each transaction once calls ride a fiber chain (D180).
 ## Commands
 
 ```
-cx chain genesis --spec spec.txt -o state.cxstate program.cx
-cx chain apply --spec spec.txt --state state.cxstate --call bc.add 5 "in"
+cx-chain genesis --spec spec.txt -o state.cxstate program.cx
+cx-chain apply --spec spec.txt --state state.cxstate --call bc.add 5 "in"
 ```
 
 `genesis` compiles the program, runs `*init` and `main` once and writes the
@@ -173,7 +173,7 @@ spec of version 1. A function that takes another type cannot be called. A
 call that fails, a runtime error, a failed assert or the step limit, gives
 no state.
 
-The examples are in `tests/examples/chain`. `bank` is a directory of
+The examples are in `cx-chain.examples`. `bank` is a directory of
 three packages, whose calls in `bank.calls` go to each of them.
 
 ## Two nodes
@@ -182,10 +182,10 @@ Node A publishes a chain, and node B checks it by replay. The log is a
 plain file for now.
 
 ```
-cx chain key > key.txt
+cx-chain key > key.txt
 awk '/^secret_key/ { print $2 }' key.txt > secret.hex
-cx chain publish --spec spec.txt --calls counter.calls --secret-key secret.hex -o counter.cxlog counter.cx
-cx chain replay --spec spec.txt --log counter.cxlog --public-key <public_key from key.txt> counter.cx
+cx-chain publish --spec spec.txt --calls counter.calls --secret-key secret.hex -o counter.cxlog counter.cx
+cx-chain replay --spec spec.txt --log counter.cxlog --public-key <public_key from key.txt> counter.cx
 ```
 
 `publish` runs genesis and then each call of the calls file, one per line,
@@ -224,8 +224,8 @@ nonce of the hash and key. The signed hash and the state hashes hold no
 signature, so the state hashes and step counts of every entry are the same on
 each publish.
 
-`make test-wasm` runs `check-chain-wasm.sh`: the native cx publishes the four
-examples, cx.wasm under Node replays them and must print the same, and a log
+`make test-wasm` runs `check-chain-wasm.sh`: the native cx-chain publishes the
+examples, cx-chain.wasm under Node replays them and must print the same, and a log
 with one call changed is refused. `TestFunctionalChainTwoNodes` and
 `TestFunctionalChainTamperedRefused` do the same in Go.
 

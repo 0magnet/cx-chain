@@ -7,7 +7,7 @@ import (
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 )
 
-// SpecStepLimitDefault is the step_limit cx chain spec prints, about 245
+// SpecStepLimitDefault is the step_limit cx-chain spec prints, about 245
 // times the longest step of the examples, a genetic.cx call of 40799 steps,
 // and under a second of the native old loop, see docs/Chain.md.
 const SpecStepLimitDefault = 10_000_000

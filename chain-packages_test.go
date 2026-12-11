@@ -1,4 +1,4 @@
-package cx
+package main
 
 import (
 	"os"
@@ -12,8 +12,8 @@ import (
 	"github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-runtime-hostpath"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
-	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
-	"github.com/skycoin/skycoin-cx/t7-cx-runtime-libraries"
+
+	chain "github.com/skycoin/cx-chain/cx-chain.state"
 )
 
 // chainTestBank is the chain example of three packages, main, ledger and
@@ -62,10 +62,8 @@ func chainTestCompilePaths(t *testing.T, spec chain.Spec, paths []hostpath.Sourc
 	initProgram()
 	chain.SpecMemoryApply(spec)
 	astbuild.TemporaryVariableCounter = 0
-	astbuild.AST = libraries.ProgramMake()
-	libraries.PackagesRegister(astbuild.AST)
 	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetChain = true
-	if err := compileSourceStrings(names, sources); err != nil {
+	if err := chainSourcesCompile(names, sources); err != nil {
 		return err
 	}
 	astbuild.AST.CxIrState.CxIrStateMngGrowBoundary()

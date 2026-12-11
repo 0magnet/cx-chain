@@ -1,4 +1,4 @@
-package cx
+package main
 
 import "testing"
 

@@ -22,7 +22,7 @@ type Source struct {
 // SourcesCanonical names each file of paths by its path relative to the
 // deepest directory that holds them all, with / between directories, and
 // returns them sorted by that name, the order a chain compiles them in. The
-// files of one directory keep their base names, as cx chain gave them
+// files of one directory keep their base names, as cx chain of skycoin-cx gave them
 // before packages could sit in directories of their own (docs/Chain.md).
 func SourcesCanonical(paths []hostpath.SourceFile) ([]Source, error) {
 	if len(paths) == 0 {

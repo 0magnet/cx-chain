@@ -1,4 +1,4 @@
-package cx
+package main
 
 import (
 	"os"
@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestIntegrationChainApplyCall checks that cx chain apply calls the
+// TestIntegrationChainApplyCall checks that cx-chain apply calls the
 // function --call names, in both spellings, with the arguments after it.
 func TestIntegrationChainApplyCall(t *testing.T) {
 	dir := t.TempDir()
@@ -16,13 +16,13 @@ func TestIntegrationChainApplyCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	sourceFilePathFilesWrite(t, dir, map[string]string{"counter.cx": string(source)})
-	spec, succeeded := sourceFilePathRun(t, dir, nil, "chain", "spec")
+	spec, succeeded := sourceFilePathRun(t, dir, "spec")
 	if !succeeded {
-		t.Fatalf("cx chain spec failed:\n%s", spec)
+		t.Fatalf("cx-chain spec failed:\n%s", spec)
 	}
 	sourceFilePathFilesWrite(t, dir, map[string]string{"chain.spec": spec})
-	if output, succeeded := sourceFilePathRun(t, dir, nil, "chain", "genesis", "--spec", "chain.spec", "counter.cx"); !succeeded {
-		t.Fatalf("cx chain genesis failed:\n%s", output)
+	if output, succeeded := sourceFilePathRun(t, dir, "genesis", "--spec", "chain.spec", "counter.cx"); !succeeded {
+		t.Fatalf("cx-chain genesis failed:\n%s", output)
 	}
 	for _, c := range []struct {
 		arguments []string
@@ -32,8 +32,8 @@ func TestIntegrationChainApplyCall(t *testing.T) {
 		{[]string{"--call=bc.incCounter"}, "Blockchain counter: 6\n"},
 		{[]string{"--call=bc.addCounter", "10"}, "Blockchain counter: 16\n"},
 	} {
-		arguments := append([]string{"chain", "apply", "--spec", "chain.spec", "--state", "chain.cxstate"}, c.arguments...)
-		output, succeeded := sourceFilePathRun(t, dir, nil, arguments...)
+		arguments := append([]string{"apply", "--spec", "chain.spec", "--state", "chain.cxstate"}, c.arguments...)
+		output, succeeded := sourceFilePathRun(t, dir, arguments...)
 		if !succeeded || !strings.HasPrefix(output, c.want) {
 			t.Errorf("cx %s succeeded %v, printed\n%s\nwant it to start with %q", strings.Join(arguments, " "), succeeded, output, c.want)
 		}

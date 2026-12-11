@@ -1,40 +1,42 @@
-package cx
+package main
 
 import (
 	"encoding/hex"
-	"flag"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/skycoin/skycoin/src/cipher"
-	"github.com/spf13/cobra"
 
+	"github.com/skycoin/skycoin-cx/t0-cx-compiler-sourceargs"
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-runtime-hostpath"
+	"github.com/skycoin/skycoin-cx/t0-cx-runtime-output"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
+	"github.com/skycoin/skycoin-cx/t10-cx-compiler-embedding"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
-	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
+	printer "github.com/skycoin/skycoin-cx/t4-cx-runtime-printer"
+	core "github.com/skycoin/skycoin-cx/t5-cx-runtime-core"
+	"github.com/skycoin/skycoin-cx/t9-cx-compiler-parsing"
+
+	chain "github.com/skycoin/cx-chain/cx-chain.state"
 )
 
-// chainCommand is the first argument of cx that runs a chain, see
-// docs/Chain.md.
-const chainCommand = "chain"
-
-// chainStateOutputDefault is the state file cx chain genesis writes
+// chainStateOutputDefault is the state file cx-chain genesis writes
 // without -o.
 const chainStateOutputDefault = "chain.cxstate"
 
-// chainLogOutputDefault is the log cx chain publish writes without -o.
+// chainLogOutputDefault is the log cx-chain publish writes without -o.
 const chainLogOutputDefault = "chain.cxlog"
 
-// chainExitRefused is the exit code of cx chain replay when it refuses an
+// chainExitRefused is the exit code of cx-chain replay when it refuses an
 // entry of the log.
 const chainExitRefused = 64
 
-// chainOptions holds the flags of cx chain, each file flag a host path
+// chainOptions holds the flags of cx-chain, each file flag a host path
 // checked when it is parsed. chainOptionsRest are the arguments that are
 // not its flags: the sources of genesis, or the call arguments of apply
 // after --call.
@@ -51,16 +53,20 @@ type chainOptions struct {
 	chainOptionsRest      []string
 }
 
-// chainRun runs cx chain with args, the arguments after "chain", and
-// returns the exit code.
-func chainRun(command *cobra.Command, args []string) int {
+func main() {
+	os.Exit(chainRun(os.Args[1:]))
+}
+
+// chainRun runs cx-chain with args, the arguments after the command name,
+// and returns the exit code.
+func chainRun(args []string) int {
 	if len(args) == 0 {
-		commandHelpOf(command)
+		fmt.Fprint(os.Stderr, chainUsageText)
 		return valuetypes.CXCompilationError
 	}
 	options, problem := chainOptionsParse(args[1:])
 	if options.chainOptionsHelp {
-		commandHelpOf(command)
+		fmt.Print(chainUsageText)
 		return valuetypes.CXSuccess
 	}
 	if problem != "" {
@@ -83,15 +89,15 @@ func chainRun(command *cobra.Command, args []string) int {
 		}
 		return valuetypes.CXSuccess
 	case "fiber", "node", "call", "split", "state":
-		return chainFail("cx chain " + args[0] + " moved to cx-fiber " + args[0] + " of github.com/skycoin/skycoin-cx-fiber")
+		return chainFail("cx-chain " + args[0] + " is cx-fiber " + args[0] + " of github.com/skycoin/skycoin-cx-fiber")
 	case "help", "-h", "--help":
-		commandHelpOf(command)
+		fmt.Print(chainUsageText)
 		return valuetypes.CXSuccess
 	}
 	return chainFail(fmt.Sprintf("unknown command %q, want genesis, apply, key, publish, replay or spec", args[0]))
 }
 
-// chainOptionsParse reads the flags of cx chain from args. Every argument
+// chainOptionsParse reads the flags of cx-chain from args. Every argument
 // after the value of --call is an argument of the call.
 func chainOptionsParse(args []string) (options chainOptions, problem string) {
 	for index := 0; index < len(args); index++ {
@@ -123,8 +129,7 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 		case "secret-key":
 			fileTarget = &options.chainOptionsSecretKey
 		default:
-			options.chainOptionsRest = append(options.chainOptionsRest, arg)
-			continue
+			return options, fmt.Sprintf("unknown flag %s", arg)
 		}
 		if !valueGiven {
 			if index+1 == len(args) {
@@ -151,7 +156,7 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 	return options, ""
 }
 
-// chainSpecDefault is the spec cx chain spec prints: this language version
+// chainSpecDefault is the spec cx-chain spec prints: this language version
 // the memory sizes cx runs with by default and the default step limit.
 func chainSpecDefault() chain.Spec {
 	return chain.Spec{
@@ -168,7 +173,7 @@ func chainSpecDefault() chain.Spec {
 // of the run from it.
 func chainSpecLoad(options chainOptions) (chain.Spec, string) {
 	if options.chainOptionsSpec.Text() == "" {
-		return chain.Spec{}, "--spec is missing, cx chain spec prints one"
+		return chain.Spec{}, "--spec is missing, cx-chain spec prints one"
 	}
 	content, err := os.ReadFile(options.chainOptionsSpec.Text())
 	if err != nil {
@@ -213,9 +218,7 @@ func chainApplyRun(options chainOptions) int {
 	if err != nil {
 		return chainFail(err.Error())
 	}
-	if _, _, _, _, start := runStart(nil); !start {
-		return valuetypes.CXSuccess
-	}
+	chainProgramPrepare()
 	call := chain.Call{CallFunction: options.chainOptionsCall}
 	for _, argument := range options.chainOptionsRest {
 		call.CallArguments = append(call.CallArguments, chain.CallArgumentText(argument))
@@ -272,36 +275,95 @@ func chainCallsRead(callsFile hostpath.ChainFile) ([]chain.Call, string) {
 	return calls, ""
 }
 
+// chainProgramPrepare makes astbuild.AST a new program as cx makes it
+// before it parses, with the memory sizes of the spec already set: the
+// default libraries, the batch output mode and the auto executor.
+func chainProgramPrepare() {
+	core.ExecutorMemoryLimitsClamp()
+	embedding.LibrariesPrepare()
+	astbuild.AST = embedding.ProgramNew()
+	astbuild.AST.ProgramLibrariesEnabled = embedding.LibrariesDefault()
+	mode, _ := output.ModeByName("batch")
+	astbuild.AST.ProgramOutputMode = mode
+	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetExecutor = core.ExecutorAuto
+}
+
+// chainSourceTextsRead reads every file of sourceCode and closes it.
+func chainSourceTextsRead(sourceCode []*os.File) ([]string, error) {
+	texts := make([]string, len(sourceCode))
+	var problem error
+	for index, file := range sourceCode {
+		text, err := io.ReadAll(file)
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil && problem == nil {
+			problem = err
+		}
+		texts[index] = string(text)
+	}
+	return texts, problem
+}
+
 // chainCompile compiles the sources with the memory sizes of the spec
-// already set, for genesis, publish, replay and a node. Each file is named
-// by its path below the directory that holds them all and compiled in the
-// order of that name, see chain.SourcesCanonical, so the same tree at
-// another path or given in another order compiles the same program.
+// already set, for genesis, publish and replay. Each file is named by its
+// path below the directory that holds them all and compiled in the order of
+// that name, see chain.SourcesCanonical, so the same tree at another path
+// or given in another order compiles the same program.
 func chainCompile(sources []string) int {
 	if len(sources) == 0 {
 		return chainFail("the source files of the program are missing")
 	}
-	compileOptions, cxArgs, sourceCode, sourceFiles, start := runStart(sources)
-	if !start {
-		return valuetypes.CXCompilationError
+	cxArgs, sourceFiles, sourceCode, err := sourceargs.ProjectDirectoryParse(sources, true, hostpath.SourceFileInDirectoryNew)
+	if err != nil {
+		return chainFail(err.Error())
+	}
+	texts, err := chainSourceTextsRead(sourceCode)
+	if err != nil {
+		return chainFail(err.Error())
 	}
 	if len(cxArgs) > 0 {
 		return chainFail("a chain program takes no program arguments")
 	}
+	chainProgramPrepare()
 	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetChain = true
 	canonical, err := chain.SourcesCanonical(sourceFiles)
 	if err != nil {
 		return chainFail(err.Error())
 	}
-	files := slices.Clone(sourceCode)
+	files := slices.Clone(texts)
 	fileNames := make([]ast.CXSourceFilePathText, len(canonical))
 	for index, source := range canonical {
-		fileNames[index], sourceCode[index] = source.SourceName, files[source.SourceIndex]
+		fileNames[index], texts[index] = source.SourceName, files[source.SourceIndex]
 	}
-	if !parseProgram(compileOptions, fileNames, sourceCode) {
+	if err := chainSourcesCompile(fileNames, texts); err != nil {
+		if err != parsing.ErrCompilation {
+			fmt.Println("error:", err)
+		}
 		return valuetypes.CXCompilationError
 	}
 	return valuetypes.CXSuccess
+}
+
+// chainSourcesCompile compiles sources, named by fileNames, into
+// astbuild.AST with its *init, as the cx command compiles its files.
+func chainSourcesCompile(fileNames []ast.CXSourceFilePathText, sources []string) error {
+	embedding.CompilerStateReset(astbuild.AST)
+	if err := parsing.SourceStringsParse(sources, fileNames); err != nil {
+		return err
+	}
+	if _, err := astbuild.AST.FunctionGet(astbuild.AST.CxIrState.CxIrStateNameMain, astbuild.AST.CxIrState.CxIrStateNameMain); err != nil {
+		embedding.MainPackageAdd(astbuild.AST)
+	}
+	if err := parsing.SysInitFunctionAdd(astbuild.AST); err != nil {
+		return fmt.Errorf("initializing *init: %w", err)
+	}
+	astbuild.LineNo = 0
+	if astbuild.AST.CxIrState.CompileErrorList.CompileErrorListFailed {
+		printer.CompileErrorsPrint(astbuild.AST)
+		return parsing.ErrCompilation
+	}
+	return nil
 }
 
 // chainPublishRun runs genesis and the calls of --calls, signs an entry
@@ -372,7 +434,7 @@ func chainReplayRun(options chainOptions) int {
 	steps, chainProblem := chain.LogReplay(astbuild.AST, spec, entries, publicKey)
 	chainStepsPrint(steps)
 	if chainProblem != nil {
-		fmt.Fprintf(os.Stderr, "cx chain: refused: %s\n", chainProblem.RefusalDescriptionText)
+		fmt.Fprintf(os.Stderr, "cx-chain: refused: %s\n", chainProblem.RefusalDescriptionText)
 		return chainExitRefused
 	}
 	return valuetypes.CXSuccess
@@ -387,24 +449,20 @@ func chainStepsPrint(steps []chain.Step) {
 }
 
 func chainFail[ProblemText ~string](failureText ProblemText) int {
-	fmt.Fprintf(os.Stderr, "cx chain: %s\n", failureText)
+	fmt.Fprintf(os.Stderr, "cx-chain: %s\n", failureText)
 	return valuetypes.CXCompilationError
 }
 
-// commandChain returns cx chain, which parses its own arguments in
-// chainOptionsParse. Its flags are only for the help.
-func commandChain() *cobra.Command {
-	command := &cobra.Command{
-		Use:   chainCommand + " spec|genesis|apply|key|publish|replay [flags] [source-files]",
-		Short: "Run a CX program as the state of a chain",
-		Long: `Runs a CX program as the state of a chain, see docs/Chain.md.
+// chainUsageText is the help of cx-chain.
+const chainUsageText = `Usage of cx-chain, which runs a CX program as the state of a chain, see
+docs/Chain.md:
 
-  cx chain spec
-  cx chain genesis --spec file [-o state] source-files
-  cx chain apply --spec file --state file [-o state] --call package.function [arguments]
-  cx chain key
-  cx chain publish --spec file --calls file --secret-key file [-o log] source-files
-  cx chain replay --spec file --log file --public-key hex source-files
+  cx-chain spec
+  cx-chain genesis --spec file [-o state] source-files
+  cx-chain apply --spec file --state file [-o state] --call package.function [arguments]
+  cx-chain key
+  cx-chain publish --spec file --calls file --secret-key file [-o log] source-files
+  cx-chain replay --spec file --log file --public-key hex source-files
 
 spec      Prints a chain spec with this language version, the default
           memory sizes and the default step limit of a call.
@@ -424,25 +482,22 @@ replay    Runs the program and the calls of the log from scratch and
           count and hash of each step, and exits with 64 at the first
           entry it refuses.
 
+Flags:
+  --spec file          the chain spec, as cx-chain spec prints it
+  --state file         the state apply loads
+  -o, --output file    the state or log to write
+  --call package.function
+                       the function apply calls, every argument after it
+                       is an argument of the call
+  --calls file         the calls publish runs, one per line
+  --log file           the log replay checks
+  --public-key hex     the publisher key that signed every entry replay checks
+  --secret-key file    the file that holds the secret key publish signs with
+  -h, --help           print this help
+
 The fiber, node, call, split and state commands of a chain on a Skycoin
 fiber chain are in cx-fiber, github.com/skycoin/skycoin-cx-fiber.
 
 The state hash is the sha256 of the state file, the canonical image of the
-program and its memory.`,
-		DisableFlagParsing:    true,
-		DisableFlagsInUseLine: true,
-		Run:                   commandExitRun(chainRun),
-	}
-	helpFlags := flag.NewFlagSet(command.Name(), flag.ContinueOnError)
-	helpFlags.String("spec", "", "The chain spec `file`, as cx chain spec prints it")
-	helpFlags.String("state", "", "The state `file` apply loads")
-	helpFlags.String("output", "", "The state or log `file` to write")
-	helpFlags.String("call", "", "The `package.function` apply calls. Every argument after it is an argument of the call.")
-	helpFlags.String("calls", "", "The `file` of calls publish runs, one per line")
-	helpFlags.String("log", "", "The log `file` replay checks")
-	helpFlags.String("public-key", "", "The publisher key, as `hex`, that signed every entry replay checks")
-	helpFlags.String("secret-key", "", "The `file` that holds the secret key publish signs with")
-	helpFlags.Bool("help", false, "Print this help")
-	command.Flags().AddFlagSet(commandFlagsFromGo(helpFlags, map[string]string{"output": "o", "help": "h"}))
-	return command
-}
+program and its memory.
+`

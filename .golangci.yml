@@ -1,0 +1,57 @@
+# The linter set of skycoin/skycoin-cx and skycoin/skycoin-cx-fiber.
+version: "2"
+run:
+  tests: true
+linters:
+  default: none
+  enable:
+    - errcheck
+    - gosec
+    - ineffassign
+    - misspell
+    - nakedret
+    - revive
+    - staticcheck
+    - unconvert
+    - unparam
+    - unused
+  settings:
+    errcheck:
+      check-blank: true
+    misspell:
+      locale: US
+    nakedret:
+      max-func-lines: 30
+    revive:
+      rules:
+        - name: package-comments
+          disabled: true
+  exclusions:
+    generated: lax
+    rules:
+      - linters:
+          - staticcheck
+        text: "ST1005:"
+      # G104 reports the unchecked errors that errcheck reports.
+      - linters:
+          - gosec
+        text: "G104:"
+      - linters:
+          - gosec
+        text: "G115:"
+      # Tests run the binaries they build on the files they write, in their
+      # own temporary directories, as in skycoin-cx.
+      - linters:
+          - gosec
+        text: "G(204|304|70[23]):"
+        path: _test\.go
+      # cx-chain reads and writes the files its user names, checked as host
+      # paths, with the 0755 and 0644 modes of go build, as cx does.
+      - linters:
+          - gosec
+        text: "G(301|306|703):"
+      # The damaged state test picks its damage with a seeded math/rand.
+      - linters:
+          - gosec
+        text: "G404:"
+        path: _test\.go
